@@ -1,0 +1,658 @@
+<title>Face Program Generator</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Fira+Code:wght@400;500&display=swap">
+<style>
+/* Layout: two panels like the Bolt Slots Generator. Inputs on the left,
+   summary, top-view toolpath and G-code on the right. Stacks on a phone. */
+:root {
+  --bg: #0d1117;
+  --panel: #161b22;
+  --field: #0d1117;
+  --border: #30363d;
+  --fg: #e6edf3;
+  --muted: #8b949e;
+  --accent: #00e5ff;
+  --accent-ink: #00262d;
+  --accent-soft: rgba(0, 229, 255, 0.14);
+  --stock: #1c2733;
+  --stock-edge: #3d5266;
+  --rapid: #c9a227;
+  --ok: #3fb950;
+  --warn: #d29922;
+  --warn-bg: rgba(210, 153, 34, 0.12);
+  --err: #f85149;
+  --err-bg: rgba(248, 81, 73, 0.12);
+  --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-code: 'Fira Code', 'Roboto Mono', ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f3f5f8; --panel: #ffffff; --field: #f6f8fa; --border: #d0d7de;
+    --fg: #1f2328; --muted: #59636e; --accent: #00819a; --accent-ink: #ffffff;
+    --accent-soft: rgba(0, 129, 154, 0.12); --stock: #e4ebf2; --stock-edge: #9fb2c5;
+    --rapid: #9a6b00; --ok: #1a7f37; --warn: #9a6700; --warn-bg: rgba(154, 103, 0, 0.1);
+    --err: #cf222e; --err-bg: rgba(207, 34, 46, 0.08);
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #f3f5f8; --panel: #ffffff; --field: #f6f8fa; --border: #d0d7de;
+  --fg: #1f2328; --muted: #59636e; --accent: #00819a; --accent-ink: #ffffff;
+  --accent-soft: rgba(0, 129, 154, 0.12); --stock: #e4ebf2; --stock-edge: #9fb2c5;
+  --rapid: #9a6b00; --ok: #1a7f37; --warn: #9a6700; --warn-bg: rgba(154, 103, 0, 0.1);
+  --err: #cf222e; --err-bg: rgba(207, 34, 46, 0.08);
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+.app {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding-block: 20px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 14px;
+}
+h1 { margin: 0; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+h1 span { color: var(--accent); }
+.ver { color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+
+.grid { display: grid; gap: 18px; grid-template-columns: 1fr; align-items: start; }
+@media (min-width: 960px) { .grid { grid-template-columns: minmax(340px, 420px) minmax(0, 1fr); } }
+.grid > * { min-width: 0; }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.panel h2 { margin: 0; font-size: 1rem; font-weight: 600; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+fieldset { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+legend {
+  grid-column: 1 / -1;
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+fieldset + fieldset { border-top: 1px solid var(--border); padding-top: 14px; }
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.field.full { grid-column: 1 / -1; }
+.field label, .field .label { font-size: 0.8125rem; font-weight: 500; }
+.unit { color: var(--muted); font-weight: 400; }
+.hint { color: var(--muted); font-size: 0.75rem; margin: 0; }
+.hint strong { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+input[type="number"], input[type="text"], select {
+  width: 100%;
+  background: var(--field);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible, .seg input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+input[aria-invalid="true"] { border-color: var(--err); }
+
+.seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+.seg label { position: relative; cursor: pointer; }
+.seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.seg span { display: block; text-align: center; padding: 8px 6px; font-weight: 600; font-size: 0.875rem; color: var(--muted); }
+.seg label + label span { border-left: 1px solid var(--border); }
+.seg.three { grid-template-columns: repeat(3, 1fr); }
+.seg input:checked + span { background: var(--accent-soft); color: var(--accent); }
+
+.check { display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 0.8125rem; cursor: pointer; }
+.check input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+
+.safety {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  border-left: 2px solid var(--ok);
+  padding: 2px 0 2px 10px;
+}
+
+button, .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--field);
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.8125rem;
+  padding: 8px 12px;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+button:hover, .btn:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+button svg, .btn svg { width: 15px; height: 15px; flex: none; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.link-btn { background: none; border: 0; padding: 0; color: var(--muted); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+.link-btn:hover { color: var(--fg); }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.stat { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+.stat .k { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-weight: 600; }
+.stat .v { font-size: 1.125rem; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.stat .s { font-size: 0.75rem; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+.msgs { display: flex; flex-direction: column; gap: 8px; }
+.msg { border-radius: 7px; padding: 9px 12px; font-size: 0.8125rem; display: flex; gap: 8px; align-items: flex-start; }
+.msg svg { width: 16px; height: 16px; flex: none; margin-top: 1px; }
+.msg.err { background: var(--err-bg); color: var(--err); border: 1px solid color-mix(in srgb, var(--err) 40%, transparent); }
+.msg.warn { background: var(--warn-bg); color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); }
+.msg span { color: var(--fg); }
+
+.preview { margin: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--field); overflow: hidden; }
+.preview svg { display: block; width: 100%; height: auto; max-height: 460px; }
+.preview .empty { padding: 48px 16px; text-align: center; color: var(--muted); }
+.preview figcaption {
+  display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center;
+  padding: 9px 12px; border-top: 1px solid var(--border);
+  font-size: 0.75rem; color: var(--muted);
+}
+.key { display: inline-flex; align-items: center; gap: 6px; }
+.key i { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--accent); }
+.key i.r { border-top: 2px dashed var(--rapid); }
+.key i.sw { height: 10px; border: 0; background: var(--accent); opacity: 0.25; border-radius: 2px; }
+.key i.st { height: 10px; border: 1px solid var(--stock-edge); background: var(--stock); border-radius: 2px; }
+.key i.c { width: 11px; height: 11px; border: 1.5px dashed var(--ok); border-radius: 50%; }
+.cap-note { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+svg .stock { fill: var(--stock); stroke: var(--stock-edge); }
+svg .sweep { stroke: var(--accent); fill: none; stroke-linecap: round; stroke-linejoin: round; }
+svg .cut { stroke: var(--accent); fill: none; stroke-width: 1.6; }
+svg .rapid { stroke: var(--rapid); fill: none; stroke-width: 1.3; stroke-dasharray: 5 4; }
+svg .cutter { stroke: var(--ok); fill: none; stroke-width: 1.6; stroke-dasharray: 4 3; }
+svg .dot { fill: var(--ok); }
+svg .zero { stroke: var(--fg); stroke-width: 1.4; fill: none; }
+svg .lbl { fill: var(--fg); font-family: var(--font-body); font-weight: 600; }
+svg .lbl.m { fill: var(--muted); font-weight: 500; }
+
+.code-wrap { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--field); }
+.code-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 0.75rem; color: var(--muted);
+}
+.code-bar b { color: var(--fg); font-family: var(--font-code); font-weight: 500; }
+pre#code {
+  margin: 0;
+  padding: 12px 14px;
+  font-family: var(--font-code);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  max-height: 520px;
+  overflow: auto;
+  white-space: pre;
+  tab-size: 4;
+}
+pre#code .c { color: var(--muted); }
+pre#code .n { color: var(--muted); opacity: 0.8; }
+pre#code .g { color: var(--accent); }
+.toast { font-size: 0.75rem; color: var(--ok); font-weight: 600; min-height: 1em; }
+
+@media (max-width: 520px) {
+  fieldset { grid-template-columns: 1fr 1fr; }
+  .panel { padding: 14px; }
+  h1 { font-size: 1.25rem; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+
+<div class="app">
+  <header>
+    <h1>Face Program <span>Generator</span></h1>
+    <div class="ver">v1.0.0 | Mazak and Big Mills</div>
+  </header>
+
+  <main class="grid">
+    <section class="panel" aria-labelledby="in-h">
+      <div class="panel-head">
+        <h2 id="in-h">Input Parameters</h2>
+        <button type="button" class="link-btn" id="reset">Reset to defaults</button>
+      </div>
+      <form id="form" novalidate>
+        <fieldset>
+          <legend>Machine and cutter</legend>
+          <div class="field full">
+            <span class="label" id="mach-l">Machine</span>
+            <div class="seg" role="radiogroup" aria-labelledby="mach-l">
+              <label><input type="radio" name="machine" id="m-big" value="Big Mills" checked><span>Big Mills</span></label>
+              <label><input type="radio" name="machine" id="m-maz" value="Mazak"><span>Mazak</span></label>
+            </div>
+          </div>
+          <div class="field full">
+            <span class="label" id="cut-l">Face mill <span class="unit">Tool 1</span></span>
+            <div class="seg three" role="radiogroup" aria-labelledby="cut-l">
+              <label><input type="radio" name="cutter" id="c-3" value="FM3" checked><span>3"</span></label>
+              <label><input type="radio" name="cutter" id="c-4" value="FM4"><span>4"</span></label>
+              <label><input type="radio" name="cutter" id="c-6" value="FM6"><span>6"</span></label>
+            </div>
+            <p class="hint" id="cutterInfo"></p>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Stock</legend>
+          <div class="field">
+            <label for="stockX">Length X <span class="unit">in</span></label>
+            <input type="number" id="stockX" inputmode="decimal" step="any">
+          </div>
+          <div class="field">
+            <label for="stockY">Width Y <span class="unit">in</span></label>
+            <input type="number" id="stockY" inputmode="decimal" step="any">
+          </div>
+          <div class="field">
+            <label for="totalStock">Stock to remove <span class="unit">in</span></label>
+            <input type="number" id="totalStock" inputmode="decimal" step="any">
+          </div>
+          <div class="field">
+            <label for="depthPerPass">Depth per pass <span class="unit">in</span></label>
+            <input type="number" id="depthPerPass" inputmode="decimal" step="any">
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Work zero</legend>
+          <div class="field">
+            <label for="zeroXY">XY zero</label>
+            <select id="zeroXY">
+              <option value="center">Center of stock</option>
+              <option value="front-left">Front left corner</option>
+              <option value="back-left">Back left corner</option>
+              <option value="front-right">Front right corner</option>
+              <option value="back-right">Back right corner</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="zeroZ">Z zero</label>
+            <select id="zeroZ">
+              <option value="top">Top of stock</option>
+              <option value="finish">Finished face</option>
+            </select>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Speeds and feeds</legend>
+          <div class="field">
+            <label for="sfm">SFM</label>
+            <input type="number" id="sfm" inputmode="decimal" step="any">
+            <p class="hint">Spindle <strong id="rpmHint">S0</strong></p>
+          </div>
+          <div class="field">
+            <label for="feed">Feed <span class="unit">IPM</span></label>
+            <input type="number" id="feed" inputmode="decimal" step="any">
+          </div>
+          <div class="field">
+            <label for="stepoverPct">Stepover <span class="unit">% of dia</span></label>
+            <input type="number" id="stepoverPct" inputmode="decimal" step="any">
+            <p class="hint" id="stepHint"></p>
+          </div>
+          <div class="field">
+            <label for="clearance">Approach clearance <span class="unit">in</span></label>
+            <input type="number" id="clearance" inputmode="decimal" step="any">
+          </div>
+          <p class="safety" id="safetyNote">Every pass starts with the whole cutter off the stock, so it never rapids or plunges onto the part.</p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Finish pass</legend>
+          <div class="field full">
+            <label class="check" for="finishPass"><input type="checkbox" id="finishPass"> One finish pass at full depth</label>
+          </div>
+          <div class="field" data-finish>
+            <label for="finishStock">Finish stock <span class="unit">in</span></label>
+            <input type="number" id="finishStock" inputmode="decimal" step="any">
+          </div>
+          <div class="field" data-finish>
+            <label for="finishFeed">Finish feed <span class="unit">IPM</span></label>
+            <input type="number" id="finishFeed" inputmode="decimal" step="any">
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Toolpath and program</legend>
+          <div class="field">
+            <label for="direction">Passes run</label>
+            <select id="direction">
+              <option value="x">Along X</option>
+              <option value="y">Along Y</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="method">Method</label>
+            <select id="method">
+              <option value="zigzag">Zigzag</option>
+              <option value="oneway">One way, climb</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="programNumber">Program number</label>
+            <input type="number" id="programNumber" inputmode="numeric" step="1" min="1" max="7999">
+          </div>
+        </fieldset>
+      </form>
+    </section>
+
+    <section class="panel" aria-labelledby="out-h">
+      <div class="panel-head">
+        <h2 id="out-h">Toolpath</h2>
+      </div>
+      <div class="stats" id="stats"></div>
+      <div class="msgs" id="msgs" aria-live="polite"></div>
+      <figure class="preview">
+        <div id="previewBox"></div>
+        <figcaption>
+          <span class="key"><i class="st"></i>Stock</span>
+          <span class="key"><i></i>Cut</span>
+          <span class="key"><i class="sw"></i>Cutter sweep</span>
+          <span class="key"><i class="r"></i>Rapid at Z4.</span>
+          <span class="key"><i class="c"></i>Cutter at plunge</span>
+          <span class="cap-note" id="capNote"></span>
+        </figcaption>
+      </figure>
+
+      <div class="panel-head">
+        <h2>G-Code Preview</h2>
+        <div class="actions">
+          <button type="button" class="primary" id="copyBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            Copy to Clipboard
+          </button>
+          <!--DOWNLOAD_BUTTON-->
+          <a class="btn" href="https://ncviewer.com" target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>
+            NC Viewer
+          </a>
+        </div>
+      </div>
+      <div class="code-wrap">
+        <div class="code-bar">
+          <span>Save as <b id="fname">O1112</b> <span id="lineCount"></span></span>
+          <span class="toast" id="toast" role="status"></span>
+        </div>
+        <pre id="code" tabindex="0" aria-label="Generated program"></pre>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const CAN_DOWNLOAD = /*CAN_DOWNLOAD*/false;
+/*ENGINE*/
+
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const FIELDS = ['stockX', 'stockY', 'totalStock', 'depthPerPass',
+    'zeroXY', 'zeroZ', 'sfm', 'feed', 'stepoverPct', 'clearance', 'finishPass', 'finishStock',
+    'finishFeed', 'direction', 'method', 'programNumber'];
+  const NUMS = new Set(['stockX', 'stockY', 'totalStock', 'depthPerPass', 'sfm',
+    'feed', 'stepoverPct', 'clearance', 'finishStock', 'finishFeed', 'programNumber']);
+  const ICON_ERR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>';
+  const ICON_WARN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>';
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const short = (v) => fmt(v).replace(/^(-?)0\./, '$1.');
+  let current = null;
+
+  const machine = () => document.querySelector('input[name="machine"]:checked').value;
+
+  const cutterId = () => document.querySelector('input[name="cutter"]:checked').value;
+
+  const showCutter = () => {
+    const c = cutterFor(machine(), cutterId());
+    $('cutterInfo').textContent = c ? `T${c.tool}, ${fmt(c.diameter)} diameter. Spindle speed follows the size.` : '';
+  };
+
+  const setInputs = (d) => {
+    document.querySelector(`input[name="machine"][value="${d.machine}"]`).checked = true;
+    document.querySelector(`input[name="cutter"][value="${d.cutter}"]`).checked = true;
+    for (const k of FIELDS) {
+      const el = $(k);
+      if (el.type === 'checkbox') el.checked = !!d[k];
+      else if (d[k] !== undefined) el.value = d[k];
+    }
+    showCutter();
+  };
+
+  const readInputs = () => {
+    const v = { machine: machine(), cutter: cutterId() };
+    for (const k of FIELDS) {
+      const el = $(k);
+      v[k] = el.type === 'checkbox' ? el.checked : el.value;
+    }
+    return v;
+  };
+
+  const stat = (k, v, s) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>${s ? `<div class="s">${esc(s)}</div>` : ''}</div>`;
+
+  const highlight = (text) => text.split('\n').map((line) => {
+    const m = line.match(/^(N\d+\s?)?(.*)$/);
+    const n = m[1] ? `<span class="n">${esc(m[1])}</span>` : '';
+    let rest = esc(m[2]).replace(/(\([^)]*\))/g, '<span class="c">$1</span>');
+    rest = rest.replace(/(^|\s)(G0?[0-3]|G43)(?=\s|$|[A-Z])/g, '$1<span class="g">$2</span>');
+    return n + rest;
+  }).join('\n');
+
+  const drawPreview = (res) => {
+    const box = $('previewBox');
+    if (!res.program) {
+      box.innerHTML = '<div class="empty">Fix the items above to see the toolpath.</div>';
+      $('capNote').textContent = '';
+      return;
+    }
+    const p = res.params;
+    const st = res.plan.stock;
+    const R = p.diameter / 2;
+    const segs = parseProgram(res.program);
+    const firstZ = res.plan.levels[0].z;
+    let minX = st.xMin, maxX = st.xMax, minY = st.yMin, maxY = st.yMax;
+    for (const s of segs) {
+      for (const pt of [s.from, s.to]) {
+        if (pt.x === null || pt.y === null) continue;
+        minX = Math.min(minX, pt.x - R); maxX = Math.max(maxX, pt.x + R);
+        minY = Math.min(minY, pt.y - R); maxY = Math.max(maxY, pt.y + R);
+      }
+    }
+    minX = Math.min(minX, 0); maxX = Math.max(maxX, 0); minY = Math.min(minY, 0); maxY = Math.max(maxY, 0);
+    const span = Math.max(maxX - minX, maxY - minY);
+    const pad = span * 0.05;
+    const vb = [minX - pad, -(maxY + pad), maxX - minX + 2 * pad, maxY - minY + 2 * pad];
+    const fs = span * 0.032;
+    const out = [];
+    out.push(`<rect class="stock" x="${st.xMin}" y="${-st.yMax}" width="${st.xMax - st.xMin}" height="${st.yMax - st.yMin}" vector-effect="non-scaling-stroke" stroke-width="1.2"/>`);
+    // Cutter sweep and cut lines for the first level (every level repeats the same XY path).
+    const sweep = [], cuts = [], rapids = [];
+    let plunge = null;
+    for (const s of segs) {
+      if (s.from.x === null || s.from.y === null) continue;
+      const movesXY = s.from.x !== s.to.x || s.from.y !== s.to.y;
+      if (s.motion === 'feed' && !movesXY && s.to.z < s.from.z && !plunge) plunge = { x: s.to.x, y: s.to.y };
+      if (!movesXY) continue;
+      const d = `M${s.from.x} ${-s.from.y}L${s.to.x} ${-s.to.y}`;
+      if (s.motion === 'rapid') rapids.push(d);
+      else if (s.to.z === firstZ) { sweep.push(d); cuts.push(d); }
+    }
+    out.push(`<g opacity="0.22"><path class="sweep" d="${sweep.join('')}" stroke-width="${p.diameter}"/></g>`);
+    if (rapids.length) out.push(`<path class="rapid" d="${rapids.join('')}" vector-effect="non-scaling-stroke"/>`);
+    out.push(`<path class="cut" d="${cuts.join('')}" vector-effect="non-scaling-stroke"/>`);
+    if (plunge) {
+      out.push(`<circle class="cutter" cx="${plunge.x}" cy="${-plunge.y}" r="${R}" vector-effect="non-scaling-stroke"/>`);
+      out.push(`<circle class="dot" cx="${plunge.x}" cy="${-plunge.y}" r="${fs * 0.22}"/>`);
+      const right = plunge.x > (st.xMin + st.xMax) / 2;
+      out.push(`<text class="lbl" x="${plunge.x + (right ? -1 : 1) * (R + fs * 0.4)}" y="${-plunge.y - R - fs * 0.2}" font-size="${fs}" text-anchor="${right ? 'end' : 'start'}">Start</text>`);
+    }
+    const t = span * 0.035;
+    out.push(`<path class="zero" d="M${-t} 0H${t}M0 ${-t}V${t}" vector-effect="non-scaling-stroke"/>`);
+    out.push(`<circle class="zero" cx="0" cy="0" r="${t * 0.45}" vector-effect="non-scaling-stroke"/>`);
+    out.push(`<text class="lbl m" x="${t * 0.8}" y="${t * 1.6}" font-size="${fs * 0.85}">X0 Y0</text>`);
+    box.innerHTML = `<svg viewBox="${vb.join(' ')}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Top view of the facing toolpath over the stock">${out.join('')}</svg>`;
+    $('capNote').textContent = `Top view, stock ${fmt(p.stockX)} x ${fmt(p.stockY)}`;
+  };
+
+  const render = () => {
+    const raw = readInputs();
+    document.querySelectorAll('[data-finish]').forEach((el) => { el.hidden = !raw.finishPass; });
+    const c = cutterFor(raw.machine, raw.cutter);
+    const d = c ? c.diameter : NaN;
+    const sfm = parseFloat(raw.sfm);
+    $('rpmHint').textContent = Number.isFinite(d) && d > 0 && Number.isFinite(sfm) ? `S${rpmFor(sfm, d)}` : 'S-';
+    const so = parseFloat(raw.stepoverPct);
+    $('stepHint').textContent = Number.isFinite(d) && Number.isFinite(so) ? `Up to ${fmt(d * so / 100)} per step` : '';
+    const clr = parseFloat(raw.clearance);
+    if (Number.isFinite(d) && Number.isFinite(clr)) {
+      $('safetyNote').textContent = `Every pass starts with the cutter edge ${short(clr)} off the stock (center ${short(d / 2 + clr)} out), so it never rapids or plunges onto the part.`;
+    }
+
+    let res;
+    try { res = generateFacing(raw); } catch (e) { res = { program: '', errors: [`Could not write the program: ${e.message}`], warnings: [] }; }
+    current = res;
+
+    const msgs = [];
+    for (const e of res.errors) msgs.push(`<div class="msg err">${ICON_ERR}<span>${esc(e)}</span></div>`);
+    for (const w of res.warnings) msgs.push(`<div class="msg warn">${ICON_WARN}<span>${esc(w)}</span></div>`);
+    $('msgs').innerHTML = msgs.join('');
+
+    if (res.program) {
+      const s = res.summary;
+      const rough = s.levels.filter((l) => l.kind === 'rough');
+      const fin = s.levels.find((l) => l.kind === 'finish');
+      const depth = `${rough.length} rough${fin ? ' + finish' : ''}`;
+      const zs = s.levels.map((l) => short(l.z)).join(' / ');
+      const allFit = s.fits.length === TRAVELS[res.params.machine].length;
+      const fitText = res.params.machine === 'Mazak' ? 'Mazak' : (allFit ? 'All Big Mills' : s.fits.join(', '));
+      const mins = s.feedMinutes;
+      $('stats').innerHTML = [
+        stat('Spindle', `S${s.rpm}`, `${res.params.sfm} SFM, ${fmt(res.params.diameter)} face mill`),
+        stat('Depth levels', depth, `Z ${zs}`),
+        stat('Passes', `${s.passesPerLevel} per level`, `${short(s.stepActual)} step, ${short(s.overhang)} overhang`),
+        stat('Cutting time', mins < 1 ? 'under 1 min' : `about ${mins < 10 ? mins.toFixed(1) : Math.round(mins)} min`, 'Feed moves only'),
+        stat('Fits travel', fitText, `Path ${fmt(s.span.x)} x ${fmt(s.span.y)}`),
+      ].join('');
+      $('code').innerHTML = highlight(res.program);
+      $('fname').textContent = res.filename;
+      const n = res.program.split('\n').length;
+      $('lineCount').textContent = `· ${n.toLocaleString('en-US')} lines`;
+    } else {
+      $('stats').innerHTML = [stat('Spindle', '-', ''), stat('Depth levels', '-', ''), stat('Passes', '-', ''), stat('Cutting time', '-', ''), stat('Fits travel', '-', '')].join('');
+      $('code').innerHTML = '<span class="c">(No program until the items above are fixed)</span>';
+      $('lineCount').textContent = '';
+    }
+    $('copyBtn').disabled = !res.program;
+    if ($('dlBtn')) $('dlBtn').disabled = !res.program;
+    drawPreview(res);
+
+    // Mark the fields an error names.
+    const bad = new Set();
+    const labelFor = { stockX: 'Stock length X', stockY: 'Stock width Y',
+      stepoverPct: 'Stepover', totalStock: 'Stock to remove', feed: 'Feed', sfm: 'SFM', clearance: 'Approach clearance',
+      programNumber: 'Program number', depthPerPass: 'Depth per pass', finishStock: 'Finish stock', finishFeed: 'Finish feed' };
+    for (const e of res.errors) {
+      for (const [k, lbl] of Object.entries(labelFor)) if (e.startsWith(lbl)) bad.add(k);
+      if (/per pass/.test(e)) bad.add('depthPerPass');
+      if (/Program numbers/.test(e)) bad.add('programNumber');
+      if (/Spindle speed/.test(e)) bad.add('sfm');
+      if (/Finish stock can/.test(e)) bad.add('finishStock');
+    }
+    for (const k of NUMS) $(k).setAttribute('aria-invalid', bad.has(k) ? 'true' : 'false');
+  };
+
+  let toastTimer;
+  const toast = (msg) => {
+    $('toast').textContent = msg;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { $('toast').textContent = ''; }, 2500);
+  };
+  const selectCode = () => {
+    const r = document.createRange();
+    r.selectNodeContents($('code'));
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+  };
+
+  $('copyBtn').addEventListener('click', () => {
+    if (!current || !current.program) return;
+    const text = current.program;
+    try {
+      navigator.clipboard.writeText(text).then(
+        () => toast('Copied'),
+        () => { selectCode(); toast('Program selected, press Ctrl+C to copy'); });
+    } catch (e) {
+      selectCode();
+      toast('Program selected, press Ctrl+C to copy');
+    }
+  });
+
+  /*DL_START*/
+  if (CAN_DOWNLOAD && $('dlBtn')) {
+    $('dlBtn').addEventListener('click', () => {
+      if (!current || !current.program) return;
+      const blob = new Blob([current.program.replace(/\n/g, '\r\n') + '\r\n'], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = current.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  }
+  /*DL_END*/
+
+  $('form').addEventListener('change', (e) => { if (e.target.name === 'machine' || e.target.name === 'cutter') { showCutter(); render(); } });
+  $('form').addEventListener('input', (e) => { if (e.target.name !== 'machine' && e.target.name !== 'cutter') render(); });
+  $('form').addEventListener('submit', (e) => e.preventDefault());
+  $('reset').addEventListener('click', () => { setInputs(DEFAULTS); render(); });
+
+  setInputs(DEFAULTS);
+  render();
+})();
+</script>

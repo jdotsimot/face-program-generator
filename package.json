@@ -1,0 +1,9 @@
+{
+  "name": "facing-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/facing.test.js",
+    "build": "node web/build.mjs"
+  }
+}
