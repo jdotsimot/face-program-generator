@@ -255,7 +255,7 @@ pre#code .g { color: var(--accent); }
 <div class="app">
   <header>
     <h1>Face Program <span>Generator</span></h1>
-    <div class="ver">v1.0.0 | Mazak and Big Mills</div>
+    <div class="ver">v1.1.0 | Mazak and Big Mills</div>
   </header>
 
   <main class="grid">
@@ -295,11 +295,19 @@ pre#code .g { color: var(--accent); }
             <label for="stockY">Width Y <span class="unit">in</span></label>
             <input type="number" id="stockY" inputmode="decimal" step="any">
           </div>
-          <div class="field">
+          <div class="field full">
+            <span class="label" id="depth-l">Depth</span>
+            <div class="seg" role="radiogroup" aria-labelledby="depth-l">
+              <label><input type="radio" name="depthMode" id="d-lv" value="levels" checked><span>Step down</span></label>
+              <label><input type="radio" name="depthMode" id="d-1" value="single"><span>Single pass at Z0</span></label>
+            </div>
+            <p class="hint" id="singleHint" data-single hidden>One pass at Z0. Lower G54 Z and run it again for each cut.</p>
+          </div>
+          <div class="field" data-levels>
             <label for="totalStock">Stock to remove <span class="unit">in</span></label>
             <input type="number" id="totalStock" inputmode="decimal" step="any">
           </div>
-          <div class="field">
+          <div class="field" data-levels>
             <label for="depthPerPass">Depth per pass <span class="unit">in</span></label>
             <input type="number" id="depthPerPass" inputmode="decimal" step="any">
           </div>
@@ -317,7 +325,7 @@ pre#code .g { color: var(--accent); }
               <option value="back-right">Back right corner</option>
             </select>
           </div>
-          <div class="field">
+          <div class="field" data-levels>
             <label for="zeroZ">Z zero</label>
             <select id="zeroZ">
               <option value="top">Top of stock</option>
@@ -349,7 +357,7 @@ pre#code .g { color: var(--accent); }
           <p class="safety" id="safetyNote">Every pass starts with the whole cutter off the stock, so it never rapids or plunges onto the part.</p>
         </fieldset>
 
-        <fieldset>
+        <fieldset data-levels>
           <legend>Finish pass</legend>
           <div class="field full">
             <label class="check" for="finishPass"><input type="checkbox" id="finishPass"> One finish pass at full depth</label>
@@ -508,6 +516,8 @@ const parseProgram = (text) => {
 //  - Moves back to a start point happen at Z4. (the Bolt Slots retract).
 //  - The last step-over pass hangs past the far edge, so no lip is left.
 //  - Finish is one pass at full depth, not a repeat of the roughing levels.
+//  - Single pass mode cuts one level at Z0, so a machinist can lower the Z
+//    offset and run the same program again (Johnathon, Nov 29).
 
 const MACHINES = {
     MAZAK: 'Mazak',
@@ -546,6 +556,11 @@ const ZERO_XY = {
     'back-right': 'BACK RIGHT CORNER',
 };
 
+const DEPTH_MODES = {
+    levels: 'STEP DOWN TO DEPTH',
+    single: 'SINGLE PASS AT Z0',
+};
+
 const ZERO_Z = {
     top: 'TOP OF STOCK',
     finish: 'FINISHED FACE',
@@ -562,6 +577,7 @@ const DEFAULTS = {
     stockY: 6.0,
     zeroXY: 'center',
     zeroZ: 'top',
+    depthMode: 'levels',
     cutter: 'FM3',
     tool: 1,
     diameter: 3.0,
@@ -619,11 +635,15 @@ const validate = (raw) => {
         return true;
     };
 
+    if (p.depthMode === undefined) p.depthMode = 'levels';
+    const single = p.depthMode === 'single';
+    if (!DEPTH_MODES[p.depthMode]) errors.push('Pick step down or a single pass at Z0.');
+
     if (!Object.values(MACHINES).includes(p.machine)) errors.push('Pick a machine.');
     need('stockX', 'Stock length X', 0.25, 250);
     need('stockY', 'Stock width Y', 0.25, 250);
     need('stepoverPct', 'Stepover %', 10, 80);
-    need('totalStock', 'Stock to remove', 0.001, 2);
+    if (!single) need('totalStock', 'Stock to remove', 0.001, 2);
     need('feed', 'Feed', 1, 500);
     need('sfm', 'SFM', 50, 2000);
     need('clearance', 'Approach clearance', 0.1, 6);
@@ -633,9 +653,11 @@ const validate = (raw) => {
         need('programNumber', 'Program number', 1, 7999, true);
     }
 
-    need('depthPerPass', 'Depth per pass', 0.001, cutter ? cutter.maxDoc : 0.25);
+    // Single pass: depth comes from the Z offset, so stock, depth per pass,
+    // finish and Z zero don't apply.
+    if (!single) need('depthPerPass', 'Depth per pass', 0.001, cutter ? cutter.maxDoc : 0.25);
 
-    p.finishPass = p.finishPass === true || p.finishPass === 'true';
+    p.finishPass = !single && (p.finishPass === true || p.finishPass === 'true');
     if (p.finishPass) {
         const okStock = need('finishStock', 'Finish stock', 0.001, 0.05);
         need('finishFeed', 'Finish feed', 1, 500);
@@ -645,7 +667,7 @@ const validate = (raw) => {
     }
 
     if (!ZERO_XY[p.zeroXY]) errors.push('Pick an XY zero.');
-    if (!ZERO_Z[p.zeroZ]) errors.push('Pick a Z zero.');
+    if (!single && !ZERO_Z[p.zeroZ]) errors.push('Pick a Z zero.');
     if (!['x', 'y'].includes(p.direction)) errors.push('Pick a pass direction.');
     if (!['zigzag', 'oneway'].includes(p.method)) errors.push('Pick a cutting method.');
 
@@ -670,18 +692,24 @@ const planPath = (p) => {
         case 'back-right': [xMin, xMax, yMin, yMax] = [-Lx, 0, -Ly, 0]; break;
         default: [xMin, xMax, yMin, yMax] = [-Lx / 2, Lx / 2, -Ly / 2, Ly / 2];
     }
-    const top = p.zeroZ === 'top' ? 0 : p.totalStock;
-    const bottom = top - p.totalStock;
+    const single = p.depthMode === 'single';
+    const top = single ? 0 : (p.zeroZ === 'top' ? 0 : p.totalStock);
+    const bottom = single ? 0 : top - p.totalStock;
 
-    // Z levels: roughing split evenly, then one finish level at full depth.
-    const roughDepth = p.finishPass ? p.totalStock - p.finishStock : p.totalStock;
     const levels = [];
-    const nRough = roughDepth > 1e-9 ? Math.ceil(roughDepth / p.depthPerPass - 1e-9) : 0;
-    for (let k = 1; k <= nRough; k++) {
-        const z = k === nRough ? top - roughDepth : top - (roughDepth * k) / nRough;
-        levels.push({ z: round3(z), feed: p.feed, kind: 'rough' });
+    if (single) {
+        // One level at Z0; the machinist sets the depth with the Z offset.
+        levels.push({ z: 0, feed: p.feed, kind: 'single' });
+    } else {
+        // Z levels: roughing split evenly, then one finish level at full depth.
+        const roughDepth = p.finishPass ? p.totalStock - p.finishStock : p.totalStock;
+        const nRough = roughDepth > 1e-9 ? Math.ceil(roughDepth / p.depthPerPass - 1e-9) : 0;
+        for (let k = 1; k <= nRough; k++) {
+            const z = k === nRough ? top - roughDepth : top - (roughDepth * k) / nRough;
+            levels.push({ z: round3(z), feed: p.feed, kind: 'rough' });
+        }
+        if (p.finishPass) levels.push({ z: round3(bottom), feed: p.finishFeed, kind: 'finish' });
     }
-    if (p.finishPass) levels.push({ z: round3(bottom), feed: p.finishFeed, kind: 'finish' });
 
     // a = pass axis, b = step-over axis.
     const alongX = p.direction === 'x';
@@ -839,14 +867,20 @@ const generateFacing = (raw) => {
         p.finishPass ? `${fmt(p.finishStock)} FINISH` : '',
     ].filter(Boolean).join(' + ');
     const sep = big ? ' ' : ': ';
+    const single = p.depthMode === 'single';
+    const passCount = `${plan.passes.length} ${plan.passes.length === 1 ? 'PASS' : 'PASSES'}`;
 
     const header = [
         `DOCUMENT${sep}FACING-APP V1`,
-        `JOB DESCRIPTION${sep}${big ? 'BIG MILLS' : 'MAZAK'} FACE ${fmt(p.stockX)} X ${fmt(p.stockY)} - REMOVE ${fmt(p.totalStock)}`,
+        `JOB DESCRIPTION${sep}${big ? 'BIG MILLS' : 'MAZAK'} FACE ${fmt(p.stockX)} X ${fmt(p.stockY)} - ${single ? 'SINGLE PASS AT Z0' : `REMOVE ${fmt(p.totalStock)}`}`,
         `${T} D=${fmt(p.diameter)} - ZMIN=${fmt(zMin)} - ${p.toolName}`,
         `XY ZERO${sep}${ZERO_XY[p.zeroXY]}`,
-        `Z0${sep}${ZERO_Z[p.zeroZ]}${p.zeroZ === 'finish' ? ` - STOCK TOP AT Z${fmt(plan.stock.top)}` : ''}`,
-        `${passText} - ${plan.passes.length} ${plan.passes.length === 1 ? 'PASS' : 'PASSES'} PER LEVEL ALONG ${p.direction.toUpperCase()}`,
+        single
+            ? `Z0${sep}CUT HEIGHT - LOWER G54 Z AND RE-RUN FOR EACH CUT`
+            : `Z0${sep}${ZERO_Z[p.zeroZ]}${p.zeroZ === 'finish' ? ` - STOCK TOP AT Z${fmt(plan.stock.top)}` : ''}`,
+        single
+            ? `ONE LEVEL AT Z0 - ${passCount} ALONG ${p.direction.toUpperCase()}`
+            : `${passText} - ${passCount} PER LEVEL ALONG ${p.direction.toUpperCase()}`,
     ];
 
     if (big) {
@@ -966,6 +1000,8 @@ const generateFacing = (raw) => {
 
   const cutterId = () => document.querySelector('input[name="cutter"]:checked').value;
 
+  const depthMode = () => document.querySelector('input[name="depthMode"]:checked').value;
+
   const showCutter = () => {
     const c = cutterFor(machine(), cutterId());
     $('cutterInfo').textContent = c ? `T${c.tool}, ${fmt(c.diameter)} diameter. Spindle speed follows the size.` : '';
@@ -974,6 +1010,7 @@ const generateFacing = (raw) => {
   const setInputs = (d) => {
     document.querySelector(`input[name="machine"][value="${d.machine}"]`).checked = true;
     document.querySelector(`input[name="cutter"][value="${d.cutter}"]`).checked = true;
+    document.querySelector(`input[name="depthMode"][value="${d.depthMode}"]`).checked = true;
     for (const k of FIELDS) {
       const el = $(k);
       if (el.type === 'checkbox') el.checked = !!d[k];
@@ -983,7 +1020,7 @@ const generateFacing = (raw) => {
   };
 
   const readInputs = () => {
-    const v = { machine: machine(), cutter: cutterId() };
+    const v = { machine: machine(), cutter: cutterId(), depthMode: depthMode() };
     for (const k of FIELDS) {
       const el = $(k);
       v[k] = el.type === 'checkbox' ? el.checked : el.value;
@@ -1059,6 +1096,9 @@ const generateFacing = (raw) => {
 
   const render = () => {
     const raw = readInputs();
+    const single = raw.depthMode === 'single';
+    document.querySelectorAll('[data-levels]').forEach((el) => { el.hidden = single; });
+    document.querySelectorAll('[data-single]').forEach((el) => { el.hidden = !single; });
     document.querySelectorAll('[data-finish]').forEach((el) => { el.hidden = !raw.finishPass; });
     const c = cutterFor(raw.machine, raw.cutter);
     const d = c ? c.diameter : NaN;
@@ -1084,15 +1124,16 @@ const generateFacing = (raw) => {
       const s = res.summary;
       const rough = s.levels.filter((l) => l.kind === 'rough');
       const fin = s.levels.find((l) => l.kind === 'finish');
-      const depth = `${rough.length} rough${fin ? ' + finish' : ''}`;
-      const zs = s.levels.map((l) => short(l.z)).join(' / ');
+      const single = s.levels.length === 1 && s.levels[0].kind === 'single';
+      const depth = single ? 'Single pass' : `${rough.length} rough${fin ? ' + finish' : ''}`;
+      const zs = single ? '0, lower G54 Z to re-run' : s.levels.map((l) => short(l.z)).join(' / ');
       const allFit = s.fits.length === TRAVELS[res.params.machine].length;
       const fitText = res.params.machine === 'Mazak' ? 'Mazak' : (allFit ? 'All Big Mills' : s.fits.join(', '));
       const mins = s.feedMinutes;
       $('stats').innerHTML = [
         stat('Spindle', `S${s.rpm}`, `${res.params.sfm} SFM, ${fmt(res.params.diameter)} face mill`),
-        stat('Depth levels', depth, `Z ${zs}`),
-        stat('Passes', `${s.passesPerLevel} per level`, `${short(s.stepActual)} step, ${short(s.overhang)} overhang`),
+        stat('Depth', depth, `Z ${zs}`),
+        stat('Passes', single ? `${s.passesPerLevel} at Z0` : `${s.passesPerLevel} per level`, `${short(s.stepActual)} step, ${short(s.overhang)} overhang`),
         stat('Cutting time', mins < 1 ? 'under 1 min' : `about ${mins < 10 ? mins.toFixed(1) : Math.round(mins)} min`, 'Feed moves only'),
         stat('Fits travel', fitText, `Path ${fmt(s.span.x)} x ${fmt(s.span.y)}`),
       ].join('');
@@ -1101,7 +1142,7 @@ const generateFacing = (raw) => {
       const n = res.program.split('\n').length;
       $('lineCount').textContent = `· ${n.toLocaleString('en-US')} lines`;
     } else {
-      $('stats').innerHTML = [stat('Spindle', '-', ''), stat('Depth levels', '-', ''), stat('Passes', '-', ''), stat('Cutting time', '-', ''), stat('Fits travel', '-', '')].join('');
+      $('stats').innerHTML = [stat('Spindle', '-', ''), stat('Depth', '-', ''), stat('Passes', '-', ''), stat('Cutting time', '-', ''), stat('Fits travel', '-', '')].join('');
       $('code').innerHTML = '<span class="c">(No program until the items above are fixed)</span>';
       $('lineCount').textContent = '';
     }
@@ -1168,8 +1209,9 @@ const generateFacing = (raw) => {
   }
   /*DL_END*/
 
-  $('form').addEventListener('change', (e) => { if (e.target.name === 'machine' || e.target.name === 'cutter') { showCutter(); render(); } });
-  $('form').addEventListener('input', (e) => { if (e.target.name !== 'machine' && e.target.name !== 'cutter') render(); });
+  const RADIOS = ['machine', 'cutter', 'depthMode'];
+  $('form').addEventListener('change', (e) => { if (RADIOS.includes(e.target.name)) { showCutter(); render(); } });
+  $('form').addEventListener('input', (e) => { if (!RADIOS.includes(e.target.name)) render(); });
   $('form').addEventListener('submit', (e) => e.preventDefault());
   $('reset').addEventListener('click', () => { setInputs(DEFAULTS); render(); });
 
