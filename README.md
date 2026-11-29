@@ -10,6 +10,9 @@ in the same layout as the Bolt Slot Generator's milling output.
   rapids or plunges onto the part.
 - The last pass hangs past the far edge so no lip is left. A finish pass is one
   level at full depth.
+- Depth is either Step down (roughing levels to the stock you remove, plus an
+  optional finish pass) or Single pass at Z0, for lowering G54 Z and running the
+  same program again for each cut.
 - Every coordinate carries a decimal point.
 - Program numbers 8000 to 9999 are refused (control macro range).
 

@@ -69,8 +69,9 @@ const checkProgram = (input, res) => {
     const big = p.machine === MACHINES.BIG_MILLS;
     const R = p.diameter / 2;
     const s = stockRect(p);
-    const top = p.zeroZ === 'top' ? 0 : p.totalStock;
-    const bottom = top - p.totalStock;
+    const single = p.depthMode === 'single';
+    const top = single ? 0 : (p.zeroZ === 'top' ? 0 : p.totalStock);
+    const bottom = single ? 0 : top - p.totalStock;
     const approach = top + APPROACH_ABOVE;
 
     // 1. Every coordinate and feed carries a decimal point; no negative zero.
@@ -162,7 +163,11 @@ const checkProgram = (input, res) => {
 
     // 5. Depth levels: first from the top, even steps, never more than depth per pass.
     const levels = [...new Set(cuts.map((c) => c.to.z))].sort((a, b) => b - a);
-    const roughs = p.finishPass ? levels.slice(0, -1) : levels;
+    if (single) {
+        assert.deepEqual(levels, [0], `${tag}: single pass must cut only at Z0`);
+        assert.ok(!p.finishPass, `${tag}: single pass has no finish pass`);
+    }
+    const roughs = single ? [] : p.finishPass ? levels.slice(0, -1) : levels;
     let prev = top;
     for (const z of roughs) {
         assert.ok(prev - z <= p.depthPerPass + EPS, `${tag}: rough step ${prev - z} deeper than ${p.depthPerPass}`);
@@ -252,10 +257,13 @@ test('grid: every zero, direction, method and finish option', () => {
                 for (const direction of ['x', 'y']) {
                     for (const method of ['zigzag', 'oneway']) {
                         for (const finishPass of [true, false]) {
+                          for (const depthMode of ['levels', 'single']) {
+                            // Single pass ignores Z zero and finish, so run it once per XY setup.
+                            if (depthMode === 'single' && (zeroZ !== 'top' || !finishPass)) continue;
                             for (const [stockX, stockY] of [[12, 6], [10, 10], [24.5, 3.25], [1, 1], [36, 18]]) {
                                 for (const c of CUTTERS[machine]) {
                                     const input = {
-                                        ...DEFAULTS, machine, zeroXY, zeroZ, direction, method, finishPass,
+                                        ...DEFAULTS, machine, zeroXY, zeroZ, direction, method, finishPass, depthMode,
                                         stockX, stockY, cutter: c.id, depthPerPass: c.depth,
                                     };
                                     const res = generateFacing(input);
@@ -267,6 +275,7 @@ test('grid: every zero, direction, method and finish option', () => {
                                     count++;
                                 }
                             }
+                          }
                         }
                     }
                 }
@@ -305,6 +314,7 @@ test('random: 20,000 mixed jobs', () => {
             direction: pick(r, ['x', 'y']),
             method: pick(r, ['zigzag', 'oneway']),
             programNumber: pick(r, [1, 1111, 1112, 2500, 7999]),
+            depthMode: r() < 0.2 ? 'single' : 'levels',
         };
         const res = generateFacing(input);
         if (res.errors.length) {
@@ -336,6 +346,12 @@ test('bad inputs are refused with a message and no program', () => {
         { machine: MACHINES.MAZAK, cutter: 'FM3', stockX: 80 }, // past Mazak X travel
         { machine: MACHINES.MAZAK, cutter: 'FM3', stockY: 30 }, // past Mazak Y travel (3" mill reaches 1.5" past each side)
         { stockX: 250, stockY: 200 }, // past every Big Mill
+        { depthMode: 'double' }, { depthMode: '' }, { depthMode: 'SINGLE' },
+        // single pass still checks everything that isn't depth
+        { depthMode: 'single', stockX: 0 }, { depthMode: 'single', stockY: '' }, { depthMode: 'single', feed: 0 },
+        { depthMode: 'single', programNumber: 8501 }, { depthMode: 'single', cutter: 'FM5' },
+        { depthMode: 'single', clearance: 0 }, { depthMode: 'single', stepoverPct: 95 },
+        { depthMode: 'single', machine: MACHINES.MAZAK, stockY: 30 },
     ];
     for (const b of bad) {
         const res = generateFacing({ ...base, ...b });
@@ -384,4 +400,44 @@ test('face mills are always Tool 1, picked by 3, 4 or 6 inch, rpm from 450 SFM',
             assert.ok(res.program.includes(`T1 D=${c.diameter.toFixed(3)}`), `${machine} ${c.id}: header`);
         }
     }
+});
+
+test('single pass at Z0: one level, same XY path, depth fields ignored', () => {
+    for (const machine of Object.values(MACHINES)) {
+        for (const c of CUTTERS[machine]) {
+            for (const direction of ['x', 'y']) {
+                for (const method of ['zigzag', 'oneway']) {
+                    const base = { ...DEFAULTS, machine, cutter: c.id, direction, method };
+                    // Stock, depth, finish and Z zero don't matter in single pass mode, even if blank or wrong.
+                    const input = { ...base, depthMode: 'single', totalStock: '', depthPerPass: 'x', finishPass: true, finishStock: 9, zeroZ: 'nope' };
+                    const res = generateFacing(input);
+                    checkProgram(input, res);
+                    const prog = res.program;
+                    const big = machine === MACHINES.BIG_MILLS;
+                    assert.ok(prog.includes(big ? '(JOB DESCRIPTION BIG MILLS FACE 12.000 X 6.000 - SINGLE PASS AT Z0)' : '(JOB DESCRIPTION: MAZAK FACE 12.000 X 6.000 - SINGLE PASS AT Z0)'));
+                    assert.ok(prog.includes(big ? '(Z0 CUT HEIGHT - LOWER G54 Z AND RE-RUN FOR EACH CUT)' : '(Z0: CUT HEIGHT - LOWER G54 Z AND RE-RUN FOR EACH CUT)'));
+                    assert.ok(prog.includes('ZMIN=0.000'));
+                    assert.ok(!/FINISH/.test(prog), 'no finish in single pass');
+                    // Plunges: one per entry, all straight to Z0 from the Z0.25 approach.
+                    const segs = parseProgram(prog);
+                    const downs = segs.filter((g) => g.motion === 'feed' && g.to.z < g.from.z);
+                    assert.ok(downs.length >= 1 && downs.every((g) => g.to.z === 0 && g.from.z === APPROACH_ABOVE));
+                    if (method === 'zigzag') assert.equal(downs.length, 1, 'zigzag plunges once');
+                    assert.ok(!/Z-/.test(prog), 'never below Z0');
+                    // Same XY cutting path as the first level of the step-down program.
+                    const stepRes = generateFacing({ ...base, depthMode: 'levels' });
+                    const xyCuts = (r, z) => parseProgram(r.program)
+                        .filter((g) => g.motion === 'feed' && (g.from.x !== g.to.x || g.from.y !== g.to.y) && g.to.z === z)
+                        .map((g) => [g.from.x, g.from.y, g.to.x, g.to.y].join(','));
+                    assert.deepEqual(xyCuts(res, 0), xyCuts(stepRes, stepRes.plan.levels[0].z));
+                    assert.equal(res.summary.levels.length, 1);
+                    assert.equal(res.summary.levels[0].kind, 'single');
+                }
+            }
+        }
+    }
+    // Leaving depthMode out keeps the old step-down behaviour.
+    const { depthMode, ...noMode } = DEFAULTS;
+    assert.equal(generateFacing(noMode).program, generateFacing(DEFAULTS).program);
+    assert.equal(DEFAULTS.depthMode, 'levels');
 });

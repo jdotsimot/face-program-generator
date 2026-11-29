@@ -14,6 +14,8 @@
 //  - Moves back to a start point happen at Z4. (the Bolt Slots retract).
 //  - The last step-over pass hangs past the far edge, so no lip is left.
 //  - Finish is one pass at full depth, not a repeat of the roughing levels.
+//  - Single pass mode cuts one level at Z0, so a machinist can lower the Z
+//    offset and run the same program again (Johnathon, Nov 29).
 import { fmt } from './format.js';
 
 export const MACHINES = {
@@ -53,6 +55,11 @@ export const ZERO_XY = {
     'back-right': 'BACK RIGHT CORNER',
 };
 
+export const DEPTH_MODES = {
+    levels: 'STEP DOWN TO DEPTH',
+    single: 'SINGLE PASS AT Z0',
+};
+
 export const ZERO_Z = {
     top: 'TOP OF STOCK',
     finish: 'FINISHED FACE',
@@ -69,6 +76,7 @@ export const DEFAULTS = {
     stockY: 6.0,
     zeroXY: 'center',
     zeroZ: 'top',
+    depthMode: 'levels',
     cutter: 'FM3',
     tool: 1,
     diameter: 3.0,
@@ -126,11 +134,15 @@ export const validate = (raw) => {
         return true;
     };
 
+    if (p.depthMode === undefined) p.depthMode = 'levels';
+    const single = p.depthMode === 'single';
+    if (!DEPTH_MODES[p.depthMode]) errors.push('Pick step down or a single pass at Z0.');
+
     if (!Object.values(MACHINES).includes(p.machine)) errors.push('Pick a machine.');
     need('stockX', 'Stock length X', 0.25, 250);
     need('stockY', 'Stock width Y', 0.25, 250);
     need('stepoverPct', 'Stepover %', 10, 80);
-    need('totalStock', 'Stock to remove', 0.001, 2);
+    if (!single) need('totalStock', 'Stock to remove', 0.001, 2);
     need('feed', 'Feed', 1, 500);
     need('sfm', 'SFM', 50, 2000);
     need('clearance', 'Approach clearance', 0.1, 6);
@@ -140,9 +152,11 @@ export const validate = (raw) => {
         need('programNumber', 'Program number', 1, 7999, true);
     }
 
-    need('depthPerPass', 'Depth per pass', 0.001, cutter ? cutter.maxDoc : 0.25);
+    // Single pass: depth comes from the Z offset, so stock, depth per pass,
+    // finish and Z zero don't apply.
+    if (!single) need('depthPerPass', 'Depth per pass', 0.001, cutter ? cutter.maxDoc : 0.25);
 
-    p.finishPass = p.finishPass === true || p.finishPass === 'true';
+    p.finishPass = !single && (p.finishPass === true || p.finishPass === 'true');
     if (p.finishPass) {
         const okStock = need('finishStock', 'Finish stock', 0.001, 0.05);
         need('finishFeed', 'Finish feed', 1, 500);
@@ -152,7 +166,7 @@ export const validate = (raw) => {
     }
 
     if (!ZERO_XY[p.zeroXY]) errors.push('Pick an XY zero.');
-    if (!ZERO_Z[p.zeroZ]) errors.push('Pick a Z zero.');
+    if (!single && !ZERO_Z[p.zeroZ]) errors.push('Pick a Z zero.');
     if (!['x', 'y'].includes(p.direction)) errors.push('Pick a pass direction.');
     if (!['zigzag', 'oneway'].includes(p.method)) errors.push('Pick a cutting method.');
 
@@ -177,18 +191,24 @@ export const planPath = (p) => {
         case 'back-right': [xMin, xMax, yMin, yMax] = [-Lx, 0, -Ly, 0]; break;
         default: [xMin, xMax, yMin, yMax] = [-Lx / 2, Lx / 2, -Ly / 2, Ly / 2];
     }
-    const top = p.zeroZ === 'top' ? 0 : p.totalStock;
-    const bottom = top - p.totalStock;
+    const single = p.depthMode === 'single';
+    const top = single ? 0 : (p.zeroZ === 'top' ? 0 : p.totalStock);
+    const bottom = single ? 0 : top - p.totalStock;
 
-    // Z levels: roughing split evenly, then one finish level at full depth.
-    const roughDepth = p.finishPass ? p.totalStock - p.finishStock : p.totalStock;
     const levels = [];
-    const nRough = roughDepth > 1e-9 ? Math.ceil(roughDepth / p.depthPerPass - 1e-9) : 0;
-    for (let k = 1; k <= nRough; k++) {
-        const z = k === nRough ? top - roughDepth : top - (roughDepth * k) / nRough;
-        levels.push({ z: round3(z), feed: p.feed, kind: 'rough' });
+    if (single) {
+        // One level at Z0; the machinist sets the depth with the Z offset.
+        levels.push({ z: 0, feed: p.feed, kind: 'single' });
+    } else {
+        // Z levels: roughing split evenly, then one finish level at full depth.
+        const roughDepth = p.finishPass ? p.totalStock - p.finishStock : p.totalStock;
+        const nRough = roughDepth > 1e-9 ? Math.ceil(roughDepth / p.depthPerPass - 1e-9) : 0;
+        for (let k = 1; k <= nRough; k++) {
+            const z = k === nRough ? top - roughDepth : top - (roughDepth * k) / nRough;
+            levels.push({ z: round3(z), feed: p.feed, kind: 'rough' });
+        }
+        if (p.finishPass) levels.push({ z: round3(bottom), feed: p.finishFeed, kind: 'finish' });
     }
-    if (p.finishPass) levels.push({ z: round3(bottom), feed: p.finishFeed, kind: 'finish' });
 
     // a = pass axis, b = step-over axis.
     const alongX = p.direction === 'x';
@@ -346,14 +366,20 @@ export const generateFacing = (raw) => {
         p.finishPass ? `${fmt(p.finishStock)} FINISH` : '',
     ].filter(Boolean).join(' + ');
     const sep = big ? ' ' : ': ';
+    const single = p.depthMode === 'single';
+    const passCount = `${plan.passes.length} ${plan.passes.length === 1 ? 'PASS' : 'PASSES'}`;
 
     const header = [
         `DOCUMENT${sep}FACING-APP V1`,
-        `JOB DESCRIPTION${sep}${big ? 'BIG MILLS' : 'MAZAK'} FACE ${fmt(p.stockX)} X ${fmt(p.stockY)} - REMOVE ${fmt(p.totalStock)}`,
+        `JOB DESCRIPTION${sep}${big ? 'BIG MILLS' : 'MAZAK'} FACE ${fmt(p.stockX)} X ${fmt(p.stockY)} - ${single ? 'SINGLE PASS AT Z0' : `REMOVE ${fmt(p.totalStock)}`}`,
         `${T} D=${fmt(p.diameter)} - ZMIN=${fmt(zMin)} - ${p.toolName}`,
         `XY ZERO${sep}${ZERO_XY[p.zeroXY]}`,
-        `Z0${sep}${ZERO_Z[p.zeroZ]}${p.zeroZ === 'finish' ? ` - STOCK TOP AT Z${fmt(plan.stock.top)}` : ''}`,
-        `${passText} - ${plan.passes.length} ${plan.passes.length === 1 ? 'PASS' : 'PASSES'} PER LEVEL ALONG ${p.direction.toUpperCase()}`,
+        single
+            ? `Z0${sep}CUT HEIGHT - LOWER G54 Z AND RE-RUN FOR EACH CUT`
+            : `Z0${sep}${ZERO_Z[p.zeroZ]}${p.zeroZ === 'finish' ? ` - STOCK TOP AT Z${fmt(plan.stock.top)}` : ''}`,
+        single
+            ? `ONE LEVEL AT Z0 - ${passCount} ALONG ${p.direction.toUpperCase()}`
+            : `${passText} - ${passCount} PER LEVEL ALONG ${p.direction.toUpperCase()}`,
     ];
 
     if (big) {
