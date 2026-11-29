@@ -1,0 +1,1182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Face Program Generator</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Fira+Code:wght@400;500&display=swap">
+<style>
+/* Layout: two panels like the Bolt Slots Generator. Inputs on the left,
+   summary, top-view toolpath and G-code on the right. Stacks on a phone. */
+:root {
+  --bg: #0d1117;
+  --panel: #161b22;
+  --field: #0d1117;
+  --border: #30363d;
+  --fg: #e6edf3;
+  --muted: #8b949e;
+  --accent: #00e5ff;
+  --accent-ink: #00262d;
+  --accent-soft: rgba(0, 229, 255, 0.14);
+  --stock: #1c2733;
+  --stock-edge: #3d5266;
+  --rapid: #c9a227;
+  --ok: #3fb950;
+  --warn: #d29922;
+  --warn-bg: rgba(210, 153, 34, 0.12);
+  --err: #f85149;
+  --err-bg: rgba(248, 81, 73, 0.12);
+  --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-code: 'Fira Code', 'Roboto Mono', ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f3f5f8; --panel: #ffffff; --field: #f6f8fa; --border: #d0d7de;
+    --fg: #1f2328; --muted: #59636e; --accent: #00819a; --accent-ink: #ffffff;
+    --accent-soft: rgba(0, 129, 154, 0.12); --stock: #e4ebf2; --stock-edge: #9fb2c5;
+    --rapid: #9a6b00; --ok: #1a7f37; --warn: #9a6700; --warn-bg: rgba(154, 103, 0, 0.1);
+    --err: #cf222e; --err-bg: rgba(207, 34, 46, 0.08);
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #f3f5f8; --panel: #ffffff; --field: #f6f8fa; --border: #d0d7de;
+  --fg: #1f2328; --muted: #59636e; --accent: #00819a; --accent-ink: #ffffff;
+  --accent-soft: rgba(0, 129, 154, 0.12); --stock: #e4ebf2; --stock-edge: #9fb2c5;
+  --rapid: #9a6b00; --ok: #1a7f37; --warn: #9a6700; --warn-bg: rgba(154, 103, 0, 0.1);
+  --err: #cf222e; --err-bg: rgba(207, 34, 46, 0.08);
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+.app {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding-block: 20px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 14px;
+}
+h1 { margin: 0; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+h1 span { color: var(--accent); }
+.ver { color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+
+.grid { display: grid; gap: 18px; grid-template-columns: 1fr; align-items: start; }
+@media (min-width: 960px) { .grid { grid-template-columns: minmax(340px, 420px) minmax(0, 1fr); } }
+.grid > * { min-width: 0; }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.panel h2 { margin: 0; font-size: 1rem; font-weight: 600; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+fieldset { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+legend {
+  grid-column: 1 / -1;
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+fieldset + fieldset { border-top: 1px solid var(--border); padding-top: 14px; }
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.field.full { grid-column: 1 / -1; }
+.field label, .field .label { font-size: 0.8125rem; font-weight: 500; }
+.unit { color: var(--muted); font-weight: 400; }
+.hint { color: var(--muted); font-size: 0.75rem; margin: 0; }
+.hint strong { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+input[type="number"], input[type="text"], select {
+  width: 100%;
+  background: var(--field);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible, .seg input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+input[aria-invalid="true"] { border-color: var(--err); }
+
+.seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+.seg label { position: relative; cursor: pointer; }
+.seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.seg span { display: block; text-align: center; padding: 8px 6px; font-weight: 600; font-size: 0.875rem; color: var(--muted); }
+.seg label + label span { border-left: 1px solid var(--border); }
+.seg.three { grid-template-columns: repeat(3, 1fr); }
+.seg input:checked + span { background: var(--accent-soft); color: var(--accent); }
+
+.check { display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 0.8125rem; cursor: pointer; }
+.check input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+
+.safety {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  border-left: 2px solid var(--ok);
+  padding: 2px 0 2px 10px;
+}
+
+button, .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--field);
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.8125rem;
+  padding: 8px 12px;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+button:hover, .btn:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+button svg, .btn svg { width: 15px; height: 15px; flex: none; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.link-btn { background: none; border: 0; padding: 0; color: var(--muted); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+.link-btn:hover { color: var(--fg); }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.stat { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+.stat .k { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-weight: 600; }
+.stat .v { font-size: 1.125rem; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.stat .s { font-size: 0.75rem; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+.msgs { display: flex; flex-direction: column; gap: 8px; }
+.msg { border-radius: 7px; padding: 9px 12px; font-size: 0.8125rem; display: flex; gap: 8px; align-items: flex-start; }
+.msg svg { width: 16px; height: 16px; flex: none; margin-top: 1px; }
+.msg.err { background: var(--err-bg); color: var(--err); border: 1px solid color-mix(in srgb, var(--err) 40%, transparent); }
+.msg.warn { background: var(--warn-bg); color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); }
+.msg span { color: var(--fg); }
+
+.preview { margin: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--field); overflow: hidden; }
+.preview svg { display: block; width: 100%; height: auto; max-height: 460px; }
+.preview .empty { padding: 48px 16px; text-align: center; color: var(--muted); }
+.preview figcaption {
+  display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center;
+  padding: 9px 12px; border-top: 1px solid var(--border);
+  font-size: 0.75rem; color: var(--muted);
+}
+.key { display: inline-flex; align-items: center; gap: 6px; }
+.key i { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--accent); }
+.key i.r { border-top: 2px dashed var(--rapid); }
+.key i.sw { height: 10px; border: 0; background: var(--accent); opacity: 0.25; border-radius: 2px; }
+.key i.st { height: 10px; border: 1px solid var(--stock-edge); background: var(--stock); border-radius: 2px; }
+.key i.c { width: 11px; height: 11px; border: 1.5px dashed var(--ok); border-radius: 50%; }
+.cap-note { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+svg .stock { fill: var(--stock); stroke: var(--stock-edge); }
+svg .sweep { stroke: var(--accent); fill: none; stroke-linecap: round; stroke-linejoin: round; }
+svg .cut { stroke: var(--accent); fill: none; stroke-width: 1.6; }
+svg .rapid { stroke: var(--rapid); fill: none; stroke-width: 1.3; stroke-dasharray: 5 4; }
+svg .cutter { stroke: var(--ok); fill: none; stroke-width: 1.6; stroke-dasharray: 4 3; }
+svg .dot { fill: var(--ok); }
+svg .zero { stroke: var(--fg); stroke-width: 1.4; fill: none; }
+svg .lbl { fill: var(--fg); font-family: var(--font-body); font-weight: 600; }
+svg .lbl.m { fill: var(--muted); font-weight: 500; }
+
+.code-wrap { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--field); }
+.code-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 0.75rem; color: var(--muted);
+}
+.code-bar b { color: var(--fg); font-family: var(--font-code); font-weight: 500; }
+pre#code {
+  margin: 0;
+  padding: 12px 14px;
+  font-family: var(--font-code);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  max-height: 520px;
+  overflow: auto;
+  white-space: pre;
+  tab-size: 4;
+}
+pre#code .c { color: var(--muted); }
+pre#code .n { color: var(--muted); opacity: 0.8; }
+pre#code .g { color: var(--accent); }
+.toast { font-size: 0.75rem; color: var(--ok); font-weight: 600; min-height: 1em; }
+
+@media (max-width: 520px) {
+  fieldset { grid-template-columns: 1fr 1fr; }
+  .panel { padding: 14px; }
+  h1 { font-size: 1.25rem; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Face Program <span>Generator</span></h1>
+    <div class="ver">v1.0.0 | Mazak and Big Mills</div>
+  </header>
+
+  <main class="grid">
+    <section class="panel" aria-labelledby="in-h">
+      <div class="panel-head">
+        <h2 id="in-h">Input Parameters</h2>
+        <button type="button" class="link-btn" id="reset">Reset to defaults</button>
+      </div>
+      <form id="form" novalidate>
+        <fieldset>
+          <legend>Machine and cutter</legend>
+          <div class="field full">
+            <span class="label" id="mach-l">Machine</span>
+            <div class="seg" role="radiogroup" aria-labelledby="mach-l">
+              <label><input type="radio" name="machine" id="m-big" value="Big Mills" checked><span>Big Mills</span></label>
+              <label><input type="radio" name="machine" id="m-maz" value="Mazak"><span>Mazak</span></label>
+            </div>
+          </div>
+          <div class="field full">
+            <span class="label" id="cut-l">Face mill <span class="unit">Tool 1</span></span>
+            <div class="seg three" role="radiogroup" aria-labelledby="cut-l">
+              <label><input type="radio" name="cutter" id="c-3" value="FM3" checked><span>3"</span></label>
+              <label><input type="radio" name="cutter" id="c-4" value="FM4"><span>4"</span></label>
+              <label><input type="radio" name="cutter" id="c-6" value="FM6"><span>6"</span></label>
+            </div>
+            <p class="hint" id="cutterInfo"></p>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Stock</legend>
+          <div class="field">
+            <label for="stockX">Length X <span class="unit">in</span></label>
+            <input type="number" id="stockX" inputmode="decimal" step="any">
+          </div>
+          <div class="field">
+            <label for="stockY">Width Y <span class="unit">in</span></label>
+            <input type="number" id="stockY" inputmode="decimal" step="any">
+          </div>
+          <div class="field">
+            <label for="totalStock">Stock to remove <span class="unit">in</span></label>
+            <input type="number" id="totalStock" inputmode="decimal" step="any">
+          </div>
+          <div class="field">
+            <label for="depthPerPass">Depth per pass <span class="unit">in</span></label>
+            <input type="number" id="depthPerPass" inputmode="decimal" step="any">
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Work zero</legend>
+          <div class="field">
+            <label for="zeroXY">XY zero</label>
+            <select id="zeroXY">
+              <option value="center">Center of stock</option>
+              <option value="front-left">Front left corner</option>
+              <option value="back-left">Back left corner</option>
+              <option value="front-right">Front right corner</option>
+              <option value="back-right">Back right corner</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="zeroZ">Z zero</label>
+            <select id="zeroZ">
+              <option value="top">Top of stock</option>
+              <option value="finish">Finished face</option>
+            </select>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Speeds and feeds</legend>
+          <div class="field">
+            <label for="sfm">SFM</label>
+            <input type="number" id="sfm" inputmode="decimal" step="any">
+            <p class="hint">Spindle <strong id="rpmHint">S0</strong></p>
+          </div>
+          <div class="field">
+            <label for="feed">Feed <span class="unit">IPM</span></label>
+            <input type="number" id="feed" inputmode="decimal" step="any">
+          </div>
+          <div class="field">
+            <label for="stepoverPct">Stepover <span class="unit">% of dia</span></label>
+            <input type="number" id="stepoverPct" inputmode="decimal" step="any">
+            <p class="hint" id="stepHint"></p>
+          </div>
+          <div class="field">
+            <label for="clearance">Approach clearance <span class="unit">in</span></label>
+            <input type="number" id="clearance" inputmode="decimal" step="any">
+          </div>
+          <p class="safety" id="safetyNote">Every pass starts with the whole cutter off the stock, so it never rapids or plunges onto the part.</p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Finish pass</legend>
+          <div class="field full">
+            <label class="check" for="finishPass"><input type="checkbox" id="finishPass"> One finish pass at full depth</label>
+          </div>
+          <div class="field" data-finish>
+            <label for="finishStock">Finish stock <span class="unit">in</span></label>
+            <input type="number" id="finishStock" inputmode="decimal" step="any">
+          </div>
+          <div class="field" data-finish>
+            <label for="finishFeed">Finish feed <span class="unit">IPM</span></label>
+            <input type="number" id="finishFeed" inputmode="decimal" step="any">
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Toolpath and program</legend>
+          <div class="field">
+            <label for="direction">Passes run</label>
+            <select id="direction">
+              <option value="x">Along X</option>
+              <option value="y">Along Y</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="method">Method</label>
+            <select id="method">
+              <option value="zigzag">Zigzag</option>
+              <option value="oneway">One way, climb</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="programNumber">Program number</label>
+            <input type="number" id="programNumber" inputmode="numeric" step="1" min="1" max="7999">
+          </div>
+        </fieldset>
+      </form>
+    </section>
+
+    <section class="panel" aria-labelledby="out-h">
+      <div class="panel-head">
+        <h2 id="out-h">Toolpath</h2>
+      </div>
+      <div class="stats" id="stats"></div>
+      <div class="msgs" id="msgs" aria-live="polite"></div>
+      <figure class="preview">
+        <div id="previewBox"></div>
+        <figcaption>
+          <span class="key"><i class="st"></i>Stock</span>
+          <span class="key"><i></i>Cut</span>
+          <span class="key"><i class="sw"></i>Cutter sweep</span>
+          <span class="key"><i class="r"></i>Rapid at Z4.</span>
+          <span class="key"><i class="c"></i>Cutter at plunge</span>
+          <span class="cap-note" id="capNote"></span>
+        </figcaption>
+      </figure>
+
+      <div class="panel-head">
+        <h2>G-Code Preview</h2>
+        <div class="actions">
+          <button type="button" class="primary" id="copyBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            Copy to Clipboard
+          </button>
+          <button type="button" id="dlBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+            Download
+          </button>
+          <a class="btn" href="https://ncviewer.com" target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>
+            NC Viewer
+          </a>
+        </div>
+      </div>
+      <div class="code-wrap">
+        <div class="code-bar">
+          <span>Save as <b id="fname">O1112</b> <span id="lineCount"></span></span>
+          <span class="toast" id="toast" role="status"></span>
+        </div>
+        <pre id="code" tabindex="0" aria-label="Generated program"></pre>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const CAN_DOWNLOAD = true;
+// Formats a number for a G-code address word (X, Y, Z, I, J, F, ...).
+//
+// Always returns a string with an explicit decimal point and a fixed number
+// of places, for positive, negative, zero and whole values alike: 5 -> "5.000",
+// -5 -> "-5.000". Mazak and Fanuc-style controls read a value without a
+// decimal point in least input increments (X-5 is -0.0005" in G20), so a
+// missing point puts the tool somewhere completely different.
+//
+// Negate the number BEFORE formatting: write fmt(-x), never -fmt(x) or
+// -(x).toFixed(3). A unary minus on the formatted string turns it back into
+// a number and drops the decimal point on whole values.
+const fmt = (value, places = 3) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) {
+        throw new Error(`Cannot write G-code for a non-numeric value: ${value}`);
+    }
+    const s = n.toFixed(places);
+    // Values that round to zero print as 0.000, not -0.000.
+    return /^-0\.0*$/.test(s) ? s.slice(1) : s;
+};
+
+// Reads a generated program back into motion segments, for the preview
+// and the tests. Handles only what the facing generator writes.
+const parseProgram = (text) => {
+    const segments = [];
+    const pos = { x: null, y: null, z: null };
+    let motion = null; // 'rapid' | 'feed'
+    let feed = null;
+    text.split('\n').forEach((raw, i) => {
+        const line = raw.replace(/\([^)]*\)/g, '').trim();
+        if (!line || line.startsWith('%') || line.startsWith('#') || /^O\d+$/.test(line)) return;
+        if (/IF\s*\[/.test(line) || /G28/.test(line) || /M98/.test(line)) return;
+        const body = line.replace(/^N\d+\s*/, '');
+        const g = body.match(/G0*([0-3])(?!\d)/g) || [];
+        for (const w of g) {
+            const n = parseInt(w.slice(1), 10);
+            if (n === 0) motion = 'rapid';
+            if (n === 1) motion = 'feed';
+        }
+        const word = (a) => {
+            const m = body.match(new RegExp(`${a}(-?[0-9]*\\.?[0-9]*)`));
+            return m ? parseFloat(m[1]) : undefined;
+        };
+        const f = word('F');
+        if (f !== undefined) feed = f;
+        const x = word('X'), y = word('Y'), z = word('Z');
+        if (x === undefined && y === undefined && z === undefined) return;
+        const from = { ...pos };
+        if (x !== undefined) pos.x = x;
+        if (y !== undefined) pos.y = y;
+        if (z !== undefined) pos.z = z;
+        segments.push({ from, to: { ...pos }, motion, feed: motion === 'feed' ? feed : null, line: i + 1, text: raw });
+    });
+    return segments;
+};
+
+// Facing program generator for the Steel Craft Mazak and Big Mills.
+//
+// Program layout follows the Bolt Slots Generator's milling section
+// (jdotsimot/bolt-slots-app, src/utils/generators/mazak.js and bigmills.js):
+// same safety header, tool change, macro calls, G43 Z4. / Z0.25 approach and
+// end codes. Every coordinate goes through fmt(), so it always carries a
+// decimal point.
+//
+// Safety rules built into the toolpath:
+//  - Every pass starts with the whole cutter off the stock in the pass
+//    direction (stock edge + cutter radius + approach clearance), so the tool
+//    never rapids or plunges onto the part.
+//  - Z goes down with G1 only, and only at those off-stock start points.
+//  - Moves back to a start point happen at Z4. (the Bolt Slots retract).
+//  - The last step-over pass hangs past the far edge, so no lip is left.
+//  - Finish is one pass at full depth, not a repeat of the roughing levels.
+
+const MACHINES = {
+    MAZAK: 'Mazak',
+    BIG_MILLS: 'Big Mills',
+};
+
+// Face mills: always Tool 1, picked by size (Johnathon, Nov 29). maxDoc is a
+// sanity cap on depth per pass, not a number from the insert maker.
+const FACE_MILLS = [
+    { id: 'FM3', tool: 1, diameter: 3.0, name: '3.000 FACE MILL', maxDoc: 0.25, depth: 0.05 },
+    { id: 'FM4', tool: 1, diameter: 4.0, name: '4.000 FACE MILL', maxDoc: 0.25, depth: 0.05 },
+    { id: 'FM6', tool: 1, diameter: 6.0, name: '6.000 FACE MILL', maxDoc: 0.25, depth: 0.05 },
+];
+const CUTTERS = {
+    [MACHINES.BIG_MILLS]: FACE_MILLS,
+    [MACHINES.MAZAK]: FACE_MILLS,
+};
+
+// Spindle-centre travels from the Dashboard's Notes tab (larger number = X).
+const TRAVELS = {
+    [MACHINES.MAZAK]: [{ name: 'Mazak', x: 68, y: 24.75 }],
+    [MACHINES.BIG_MILLS]: [
+        { name: 'Sigma #1', x: 125.98, y: 74.8 },
+        { name: 'Sigma #2', x: 204.72, y: 94.49 },
+        { name: 'Sigma #3', x: 125.98, y: 59.06 },
+        { name: 'MVR30', x: 204, y: 118 },
+        { name: 'MVR40', x: 244.09, y: 157.48 },
+    ],
+};
+
+const ZERO_XY = {
+    center: 'CENTER OF STOCK',
+    'front-left': 'FRONT LEFT CORNER',
+    'back-left': 'BACK LEFT CORNER',
+    'front-right': 'FRONT RIGHT CORNER',
+    'back-right': 'BACK RIGHT CORNER',
+};
+
+const ZERO_Z = {
+    top: 'TOP OF STOCK',
+    finish: 'FINISHED FACE',
+};
+
+const APPROACH_ABOVE = 0.25; // rapid down to this far above the stock top
+const RETRACT_Z = 4.0;       // Bolt Slots retract / G43 height
+const SFM_FACTOR = 3.82;
+const MAX_LINES = 99000; // N numbers stay within 5 digits
+
+const DEFAULTS = {
+    machine: MACHINES.BIG_MILLS,
+    stockX: 12.0,
+    stockY: 6.0,
+    zeroXY: 'center',
+    zeroZ: 'top',
+    cutter: 'FM3',
+    tool: 1,
+    diameter: 3.0,
+    stepoverPct: 65,
+    totalStock: 0.1,
+    depthPerPass: 0.05,
+    finishPass: true,
+    finishStock: 0.01,
+    feed: 60,
+    finishFeed: 60,
+    sfm: 450,
+    clearance: 0.5,
+    direction: 'x',
+    method: 'zigzag',
+    programNumber: 1112,
+};
+
+const cutterFor = (machine, id) =>
+    (CUTTERS[machine] || []).find((c) => c.id === id) || null;
+
+const rpmFor = (sfm, diameter) => Math.round((sfm * SFM_FACTOR) / diameter);
+
+// Y (or X) overhang of the cutter edge past the far stock edge on the last pass.
+const overhangFor = (diameter) => Math.max(0.1, 0.1 * diameter);
+
+const num = (v) => (typeof v === 'number' ? v : parseFloat(v));
+const round3 = (v) => Math.round(v * 1000) / 1000;
+
+const validate = (raw) => {
+    const errors = [];
+    const p = { ...raw };
+    const cutter = cutterFor(p.machine, p.cutter);
+    if (cutter) {
+        p.tool = cutter.tool;
+        p.diameter = cutter.diameter;
+        p.toolName = cutter.name;
+    } else {
+        errors.push('Pick a 3", 4" or 6" face mill.');
+    }
+    const need = (key, label, min, max, whole = false) => {
+        const v = num(p[key]);
+        if (!Number.isFinite(v)) {
+            errors.push(`${label} is missing.`);
+            return false;
+        }
+        p[key] = v;
+        if (whole && !Number.isInteger(v)) {
+            errors.push(`${label} must be a whole number.`);
+            return false;
+        }
+        if (v < min || v > max) {
+            errors.push(`${label} must be between ${min} and ${max} (you have ${v}).`);
+            return false;
+        }
+        return true;
+    };
+
+    if (!Object.values(MACHINES).includes(p.machine)) errors.push('Pick a machine.');
+    need('stockX', 'Stock length X', 0.25, 250);
+    need('stockY', 'Stock width Y', 0.25, 250);
+    need('stepoverPct', 'Stepover %', 10, 80);
+    need('totalStock', 'Stock to remove', 0.001, 2);
+    need('feed', 'Feed', 1, 500);
+    need('sfm', 'SFM', 50, 2000);
+    need('clearance', 'Approach clearance', 0.1, 6);
+    if (num(p.programNumber) >= 8000 && num(p.programNumber) <= 9999) {
+        errors.push('Program numbers 8000 to 9999 are the control\'s macro range (the P8501 to P8506 macros live there). Use 1 to 7999.');
+    } else {
+        need('programNumber', 'Program number', 1, 7999, true);
+    }
+
+    need('depthPerPass', 'Depth per pass', 0.001, cutter ? cutter.maxDoc : 0.25);
+
+    p.finishPass = p.finishPass === true || p.finishPass === 'true';
+    if (p.finishPass) {
+        const okStock = need('finishStock', 'Finish stock', 0.001, 0.05);
+        need('finishFeed', 'Finish feed', 1, 500);
+        if (okStock && Number.isFinite(p.totalStock) && p.finishStock > p.totalStock + 1e-9) {
+            errors.push('Finish stock can\'t be more than the total stock to remove.');
+        }
+    }
+
+    if (!ZERO_XY[p.zeroXY]) errors.push('Pick an XY zero.');
+    if (!ZERO_Z[p.zeroZ]) errors.push('Pick a Z zero.');
+    if (!['x', 'y'].includes(p.direction)) errors.push('Pick a pass direction.');
+    if (!['zigzag', 'oneway'].includes(p.method)) errors.push('Pick a cutting method.');
+
+    if (Number.isFinite(p.sfm) && Number.isFinite(p.diameter) && p.diameter > 0) {
+        p.rpm = rpmFor(p.sfm, p.diameter);
+        if (p.rpm < 50) errors.push(`Spindle speed works out to ${p.rpm} rpm, too slow. Check SFM and diameter.`);
+        if (p.rpm > 10000) errors.push(`Spindle speed works out to ${p.rpm} rpm, too fast. Check SFM and diameter.`);
+    }
+    return { p, errors };
+};
+
+// Plans the toolpath in plain numbers (no G-code yet).
+const planPath = (p) => {
+    const R = p.diameter / 2;
+    const Lx = p.stockX;
+    const Ly = p.stockY;
+    let xMin, xMax, yMin, yMax;
+    switch (p.zeroXY) {
+        case 'front-left': [xMin, xMax, yMin, yMax] = [0, Lx, 0, Ly]; break;
+        case 'back-left': [xMin, xMax, yMin, yMax] = [0, Lx, -Ly, 0]; break;
+        case 'front-right': [xMin, xMax, yMin, yMax] = [-Lx, 0, 0, Ly]; break;
+        case 'back-right': [xMin, xMax, yMin, yMax] = [-Lx, 0, -Ly, 0]; break;
+        default: [xMin, xMax, yMin, yMax] = [-Lx / 2, Lx / 2, -Ly / 2, Ly / 2];
+    }
+    const top = p.zeroZ === 'top' ? 0 : p.totalStock;
+    const bottom = top - p.totalStock;
+
+    // Z levels: roughing split evenly, then one finish level at full depth.
+    const roughDepth = p.finishPass ? p.totalStock - p.finishStock : p.totalStock;
+    const levels = [];
+    const nRough = roughDepth > 1e-9 ? Math.ceil(roughDepth / p.depthPerPass - 1e-9) : 0;
+    for (let k = 1; k <= nRough; k++) {
+        const z = k === nRough ? top - roughDepth : top - (roughDepth * k) / nRough;
+        levels.push({ z: round3(z), feed: p.feed, kind: 'rough' });
+    }
+    if (p.finishPass) levels.push({ z: round3(bottom), feed: p.finishFeed, kind: 'finish' });
+
+    // a = pass axis, b = step-over axis.
+    const alongX = p.direction === 'x';
+    const aMin = alongX ? xMin : yMin;
+    const aMax = alongX ? xMax : yMax;
+    const bMin = alongX ? yMin : xMin;
+    const bMax = alongX ? yMax : xMax;
+    const width = bMax - bMin;
+    // Along X: step from the back (Y+) toward the front. Along Y: step left to right.
+    const sb = alongX ? -1 : 1;
+    const bStartEdge = sb < 0 ? bMax : bMin;
+    // Climb milling with M3: uncut stock on the right of the direction of travel.
+    const climb = alongX ? -sb : sb;
+
+    const S = (p.stepoverPct / 100) * p.diameter;
+    const m = overhangFor(p.diameter);
+    const nPass = Math.max(1, Math.ceil((width + m) / S - 1e-9));
+    const step = (width + m) / nPass;
+    const bs = [];
+    for (let i = 0; i < nPass; i++) bs.push(round3(bStartEdge + sb * (step - R) + sb * i * step));
+
+    const lineEstimate = levels.length * nPass * (p.method === 'oneway' ? 5 : 2) + 40;
+    if (lineEstimate > MAX_LINES) {
+        return { tooLong: true, lineEstimate, levels, passes: bs };
+    }
+
+    const aLow = round3(aMin - R - p.clearance);
+    const aHigh = round3(aMax + R + p.clearance);
+
+    const pt = (a, b) => (alongX ? { x: a, y: b } : { x: b, y: a });
+
+    // Moves: { k: 'rapid' | 'feed', x?, y?, z?, f? }
+    const moves = [];
+    const approachZ = round3(top + APPROACH_ABOVE);
+    levels.forEach((lvl, li) => {
+        let dir = climb;
+        bs.forEach((b, i) => {
+            const aFrom = dir > 0 ? aLow : aHigh;
+            const aTo = dir > 0 ? aHigh : aLow;
+            const enter = li === 0 && i === 0 ? 'first' : (i === 0 || p.method === 'oneway') ? 'reenter' : 'step';
+            if (enter === 'first') {
+                moves.push({ k: 'rapid', ...pt(aFrom, b), first: true });
+                moves.push({ k: 'rapid', z: RETRACT_Z, g43: true });
+                moves.push({ k: 'rapid', z: approachZ });
+                moves.push({ k: 'feed', z: lvl.z, f: lvl.feed });
+            } else if (enter === 'reenter') {
+                moves.push({ k: 'rapid', z: RETRACT_Z });
+                moves.push({ k: 'rapid', ...pt(aFrom, b) });
+                moves.push({ k: 'rapid', z: approachZ });
+                moves.push({ k: 'feed', z: lvl.z, f: lvl.feed });
+            } else {
+                // zigzag step-over, off the stock at the end of the last pass
+                moves.push({ k: 'feed', ...(alongX ? { y: b } : { x: b }), f: lvl.feed });
+            }
+            moves.push({ k: 'feed', ...(alongX ? { x: aTo } : { y: aTo }), f: lvl.feed });
+            if (p.method === 'zigzag') dir = -dir;
+        });
+    });
+    moves.push({ k: 'rapid', z: RETRACT_Z });
+
+    return {
+        stock: { xMin, xMax, yMin, yMax, top, bottom },
+        levels, passes: bs, stepActual: step, overhang: m, R, approachZ,
+        aLow, aHigh, alongX, moves,
+    };
+};
+
+const spanOf = (moves) => {
+    let x = null, y = null;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const mv of moves) {
+        if (mv.x !== undefined) x = mv.x;
+        if (mv.y !== undefined) y = mv.y;
+        if (x !== null) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
+        if (y !== null) { y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    }
+    return { x: x1 - x0, y: y1 - y0 };
+};
+
+const comment = (machine, text) => {
+    // Big Mills comments in Bolt Slots carry no colons; keep both safe.
+    const clean = text.toUpperCase().replace(/[()]/g, '');
+    return `(${machine === MACHINES.BIG_MILLS ? clean.replace(/:/g, '') : clean})`;
+};
+
+const emitMoves = (machine, plan, lines, nextN) => {
+    const big = machine === MACHINES.BIG_MILLS;
+    const G0 = big ? 'G00' : 'G0';
+    const G1 = big ? 'G01' : 'G1';
+    let modal = null;
+    let lastF = null;
+    const out = (s) => lines.push(`N${nextN()} ${s}`);
+    for (const mv of plan.moves) {
+        const words = [];
+        const g = mv.k === 'rapid' ? G0 : G1;
+        if (mv.first) {
+            words.push(big ? G0 : `G90 ${G0}`);
+            modal = g;
+        } else if (mv.g43) {
+            // G43 line: same shape as Bolt Slots, motion stays G0 modal
+        } else if (g !== modal) {
+            words.push(g);
+            modal = g;
+        }
+        if (mv.x !== undefined) words.push(`X${fmt(mv.x)}`);
+        if (mv.y !== undefined) words.push(`Y${fmt(mv.y)}`);
+        if (mv.g43) {
+            out(`G43 Z4. H${plan.toolNumber}`);
+            modal = null; // Bolt Slots writes G0 again on the Z0.25 line after G43
+            continue;
+        }
+        if (mv.z !== undefined) words.push(mv.z === RETRACT_Z ? 'Z4.' : `Z${fmt(mv.z)}`);
+        if (mv.k === 'feed' && (mv.z !== undefined || mv.f !== lastF)) {
+            words.push(`F${fmt(mv.f, 1)}`);
+            lastF = mv.f;
+        }
+        out(words.join(' '));
+    }
+};
+
+const generateFacing = (raw) => {
+    const { p, errors } = validate(raw);
+    if (errors.length) return { program: '', errors, warnings: [], plan: null, params: p };
+
+    const plan = planPath(p);
+    if (plan.tooLong) {
+        errors.push(`That would be about ${plan.lineEstimate.toLocaleString('en-US')} lines, too long for the control. Use a bigger depth per pass or stepover, or split the job.`);
+        return { program: '', errors, warnings: [], plan: null, params: p };
+    }
+    plan.toolNumber = p.tool;
+    const warnings = [];
+
+    // Machine travel check on the spindle-centre path.
+    const span = spanOf(plan.moves);
+    const machines = TRAVELS[p.machine];
+    const fits = machines.filter((t) => span.x <= t.x + 1e-9 && span.y <= t.y + 1e-9);
+    if (!fits.length) {
+        const list = machines.map((t) => `${t.name} ${t.x}" x ${t.y}"`).join(', ');
+        errors.push(`The toolpath spans X ${fmt(span.x)}" by Y ${fmt(span.y)}", more than the travel on ${p.machine === MACHINES.MAZAK ? 'the Mazak' : 'any Big Mill'} (${list}). Try the other pass direction or split the job.`);
+        return { program: '', errors, warnings, plan, params: p };
+    }
+    if (fits.length < machines.length) {
+        warnings.push(`Toolpath spans X ${fmt(span.x)}" by Y ${fmt(span.y)}". It only fits the travel on: ${fits.map((t) => t.name).join(', ')}.`);
+    }
+    if (p.rpm > 6000) warnings.push(`${p.rpm} rpm is high for a face mill. Check the spindle's max.`);
+
+    const big = p.machine === MACHINES.BIG_MILLS;
+    const lines = [];
+    const T = `T${p.tool}`;
+    const zMin = plan.stock.bottom;
+    const rough = plan.levels.filter((l) => l.kind === 'rough');
+    const roughDepth = p.totalStock - (p.finishPass ? p.finishStock : 0);
+    const passText = [
+        rough.length ? `${rough.length} ROUGH ${rough.length === 1 ? 'LEVEL' : 'LEVELS'} ${fmt(roughDepth / rough.length)} DEEP` : '',
+        p.finishPass ? `${fmt(p.finishStock)} FINISH` : '',
+    ].filter(Boolean).join(' + ');
+    const sep = big ? ' ' : ': ';
+
+    const header = [
+        `DOCUMENT${sep}FACING-APP V1`,
+        `JOB DESCRIPTION${sep}${big ? 'BIG MILLS' : 'MAZAK'} FACE ${fmt(p.stockX)} X ${fmt(p.stockY)} - REMOVE ${fmt(p.totalStock)}`,
+        `${T} D=${fmt(p.diameter)} - ZMIN=${fmt(zMin)} - ${p.toolName}`,
+        `XY ZERO${sep}${ZERO_XY[p.zeroXY]}`,
+        `Z0${sep}${ZERO_Z[p.zeroZ]}${p.zeroZ === 'finish' ? ` - STOCK TOP AT Z${fmt(plan.stock.top)}` : ''}`,
+        `${passText} - ${plan.passes.length} ${plan.passes.length === 1 ? 'PASS' : 'PASSES'} PER LEVEL ALONG ${p.direction.toUpperCase()}`,
+    ];
+
+    if (big) {
+        lines.push('%');
+        header.forEach((h) => lines.push(comment(p.machine, h)));
+        lines.push('N1 G90 G94 G17 G49 G40 G80');
+        lines.push('N2 G20');
+        lines.push('N3 G28 G91 Z0.');
+        lines.push('N4 G90');
+        lines.push('N5 IF [#2500 NE 0] THEN #3006=1 (CHECK X SHIFT)');
+        lines.push('N6 IF [#2600 NE 0] THEN #3006=1 (CHECK Y SHIFT)');
+        lines.push('N7 IF [#2700 NE 0] THEN #3006=1 (CHECK Z SHIFT)');
+        lines.push('');
+        lines.push('(FACE TOP)');
+        lines.push(`N8 /${T}`);
+        lines.push('N9 /M6');
+        lines.push(`#105=${p.tool}`);
+        lines.push('N10 M98 P8506');
+        lines.push('N11 M98 P8504');
+        lines.push('N12 M98 P8501');
+        lines.push(`N13 S${p.rpm} M03`);
+        lines.push('N14 G54');
+        lines.push(`N15 IF [#${10000 + p.tool} NE 0] THEN #3006=1 (CHECK TOOL LENGTH WEAR)`);
+        lines.push('N16 M98 P8502');
+        let n = 17;
+        emitMoves(p.machine, plan, lines, () => n++);
+        lines.push('');
+        lines.push(`N${n++} M09`);
+        lines.push(`N${n++} G28 G91 Z0.`);
+        lines.push(`N${n++} G90`);
+        lines.push(`N${n++} G49`);
+        lines.push(`N${n++} M98 P8505`);
+        lines.push(`N${n++} M30`);
+        lines.push('%');
+        if (n > 99999) errors.push('Program is too long for the control. Split the job.');
+    } else {
+        lines.push(`O${p.programNumber}`);
+        header.forEach((h) => lines.push(comment(p.machine, h)));
+        lines.push('N1 G90 G94 G17 G49 G40 G80');
+        lines.push('N2 G20');
+        lines.push('N3 G91 G28 G0 Z0.');
+        lines.push('N4 IF [#5201 EQ 0] GOTO 6');
+        lines.push('N5 #3006=1(CHECK X SHIFT)');
+        lines.push('N6 IF [#5202 EQ 0] GOTO 8');
+        lines.push('N7 #3006=1(CHECK Y SHIFT)');
+        lines.push('N8 IF [#5203 EQ 0] GOTO 10');
+        lines.push('N9 #3006=1(CHECK Z SHIFT)');
+        lines.push('');
+        lines.push('(FACE TOP)');
+        lines.push(`N10 ${T}T0 M6`);
+        lines.push('N11 G91G28Z0.');
+        lines.push('N12 G91G28Y0.');
+        lines.push('N13 M39');
+        lines.push(`N14 S${p.rpm} M3`);
+        lines.push('N15 G54 G90');
+        lines.push('N16 M50');
+        let n = 17;
+        emitMoves(p.machine, plan, lines, () => n++);
+        lines.push('');
+        lines.push(`N${n++} M5`);
+        lines.push(`N${n++} M9`);
+        lines.push(`N${n++} G91 G28 Z0.`);
+        lines.push(`N${n++} G28 Y0.`);
+        lines.push(`N${n++} M30`);
+        lines.push('%');
+        if (n > 99999) errors.push('Program is too long for the control. Split the job.');
+    }
+    if (errors.length) return { program: '', errors, warnings, plan, params: p };
+
+    // Feed-move time for the summary.
+    let cutMin = 0;
+    let pos = { x: null, y: null, z: null };
+    for (const mv of plan.moves) {
+        const next = { x: mv.x ?? pos.x, y: mv.y ?? pos.y, z: mv.z ?? pos.z };
+        if (mv.k === 'feed' && pos.x !== null && pos.z !== null) {
+            const d = Math.hypot(next.x - pos.x, next.y - pos.y, next.z - pos.z);
+            cutMin += d / mv.f;
+        }
+        pos = next;
+    }
+
+    return {
+        program: lines.join('\n'),
+        errors: [],
+        warnings,
+        plan,
+        params: p,
+        filename: big ? `O${p.programNumber}` : `${p.programNumber}.eia`,
+        summary: {
+            rpm: p.rpm,
+            levels: plan.levels,
+            passesPerLevel: plan.passes.length,
+            stepActual: plan.stepActual,
+            overhang: plan.overhang,
+            span,
+            feedMinutes: cutMin,
+            fits: fits.map((t) => t.name),
+        },
+    };
+};
+
+
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const FIELDS = ['stockX', 'stockY', 'totalStock', 'depthPerPass',
+    'zeroXY', 'zeroZ', 'sfm', 'feed', 'stepoverPct', 'clearance', 'finishPass', 'finishStock',
+    'finishFeed', 'direction', 'method', 'programNumber'];
+  const NUMS = new Set(['stockX', 'stockY', 'totalStock', 'depthPerPass', 'sfm',
+    'feed', 'stepoverPct', 'clearance', 'finishStock', 'finishFeed', 'programNumber']);
+  const ICON_ERR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>';
+  const ICON_WARN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>';
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const short = (v) => fmt(v).replace(/^(-?)0\./, '$1.');
+  let current = null;
+
+  const machine = () => document.querySelector('input[name="machine"]:checked').value;
+
+  const cutterId = () => document.querySelector('input[name="cutter"]:checked').value;
+
+  const showCutter = () => {
+    const c = cutterFor(machine(), cutterId());
+    $('cutterInfo').textContent = c ? `T${c.tool}, ${fmt(c.diameter)} diameter. Spindle speed follows the size.` : '';
+  };
+
+  const setInputs = (d) => {
+    document.querySelector(`input[name="machine"][value="${d.machine}"]`).checked = true;
+    document.querySelector(`input[name="cutter"][value="${d.cutter}"]`).checked = true;
+    for (const k of FIELDS) {
+      const el = $(k);
+      if (el.type === 'checkbox') el.checked = !!d[k];
+      else if (d[k] !== undefined) el.value = d[k];
+    }
+    showCutter();
+  };
+
+  const readInputs = () => {
+    const v = { machine: machine(), cutter: cutterId() };
+    for (const k of FIELDS) {
+      const el = $(k);
+      v[k] = el.type === 'checkbox' ? el.checked : el.value;
+    }
+    return v;
+  };
+
+  const stat = (k, v, s) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>${s ? `<div class="s">${esc(s)}</div>` : ''}</div>`;
+
+  const highlight = (text) => text.split('\n').map((line) => {
+    const m = line.match(/^(N\d+\s?)?(.*)$/);
+    const n = m[1] ? `<span class="n">${esc(m[1])}</span>` : '';
+    let rest = esc(m[2]).replace(/(\([^)]*\))/g, '<span class="c">$1</span>');
+    rest = rest.replace(/(^|\s)(G0?[0-3]|G43)(?=\s|$|[A-Z])/g, '$1<span class="g">$2</span>');
+    return n + rest;
+  }).join('\n');
+
+  const drawPreview = (res) => {
+    const box = $('previewBox');
+    if (!res.program) {
+      box.innerHTML = '<div class="empty">Fix the items above to see the toolpath.</div>';
+      $('capNote').textContent = '';
+      return;
+    }
+    const p = res.params;
+    const st = res.plan.stock;
+    const R = p.diameter / 2;
+    const segs = parseProgram(res.program);
+    const firstZ = res.plan.levels[0].z;
+    let minX = st.xMin, maxX = st.xMax, minY = st.yMin, maxY = st.yMax;
+    for (const s of segs) {
+      for (const pt of [s.from, s.to]) {
+        if (pt.x === null || pt.y === null) continue;
+        minX = Math.min(minX, pt.x - R); maxX = Math.max(maxX, pt.x + R);
+        minY = Math.min(minY, pt.y - R); maxY = Math.max(maxY, pt.y + R);
+      }
+    }
+    minX = Math.min(minX, 0); maxX = Math.max(maxX, 0); minY = Math.min(minY, 0); maxY = Math.max(maxY, 0);
+    const span = Math.max(maxX - minX, maxY - minY);
+    const pad = span * 0.05;
+    const vb = [minX - pad, -(maxY + pad), maxX - minX + 2 * pad, maxY - minY + 2 * pad];
+    const fs = span * 0.032;
+    const out = [];
+    out.push(`<rect class="stock" x="${st.xMin}" y="${-st.yMax}" width="${st.xMax - st.xMin}" height="${st.yMax - st.yMin}" vector-effect="non-scaling-stroke" stroke-width="1.2"/>`);
+    // Cutter sweep and cut lines for the first level (every level repeats the same XY path).
+    const sweep = [], cuts = [], rapids = [];
+    let plunge = null;
+    for (const s of segs) {
+      if (s.from.x === null || s.from.y === null) continue;
+      const movesXY = s.from.x !== s.to.x || s.from.y !== s.to.y;
+      if (s.motion === 'feed' && !movesXY && s.to.z < s.from.z && !plunge) plunge = { x: s.to.x, y: s.to.y };
+      if (!movesXY) continue;
+      const d = `M${s.from.x} ${-s.from.y}L${s.to.x} ${-s.to.y}`;
+      if (s.motion === 'rapid') rapids.push(d);
+      else if (s.to.z === firstZ) { sweep.push(d); cuts.push(d); }
+    }
+    out.push(`<g opacity="0.22"><path class="sweep" d="${sweep.join('')}" stroke-width="${p.diameter}"/></g>`);
+    if (rapids.length) out.push(`<path class="rapid" d="${rapids.join('')}" vector-effect="non-scaling-stroke"/>`);
+    out.push(`<path class="cut" d="${cuts.join('')}" vector-effect="non-scaling-stroke"/>`);
+    if (plunge) {
+      out.push(`<circle class="cutter" cx="${plunge.x}" cy="${-plunge.y}" r="${R}" vector-effect="non-scaling-stroke"/>`);
+      out.push(`<circle class="dot" cx="${plunge.x}" cy="${-plunge.y}" r="${fs * 0.22}"/>`);
+      const right = plunge.x > (st.xMin + st.xMax) / 2;
+      out.push(`<text class="lbl" x="${plunge.x + (right ? -1 : 1) * (R + fs * 0.4)}" y="${-plunge.y - R - fs * 0.2}" font-size="${fs}" text-anchor="${right ? 'end' : 'start'}">Start</text>`);
+    }
+    const t = span * 0.035;
+    out.push(`<path class="zero" d="M${-t} 0H${t}M0 ${-t}V${t}" vector-effect="non-scaling-stroke"/>`);
+    out.push(`<circle class="zero" cx="0" cy="0" r="${t * 0.45}" vector-effect="non-scaling-stroke"/>`);
+    out.push(`<text class="lbl m" x="${t * 0.8}" y="${t * 1.6}" font-size="${fs * 0.85}">X0 Y0</text>`);
+    box.innerHTML = `<svg viewBox="${vb.join(' ')}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Top view of the facing toolpath over the stock">${out.join('')}</svg>`;
+    $('capNote').textContent = `Top view, stock ${fmt(p.stockX)} x ${fmt(p.stockY)}`;
+  };
+
+  const render = () => {
+    const raw = readInputs();
+    document.querySelectorAll('[data-finish]').forEach((el) => { el.hidden = !raw.finishPass; });
+    const c = cutterFor(raw.machine, raw.cutter);
+    const d = c ? c.diameter : NaN;
+    const sfm = parseFloat(raw.sfm);
+    $('rpmHint').textContent = Number.isFinite(d) && d > 0 && Number.isFinite(sfm) ? `S${rpmFor(sfm, d)}` : 'S-';
+    const so = parseFloat(raw.stepoverPct);
+    $('stepHint').textContent = Number.isFinite(d) && Number.isFinite(so) ? `Up to ${fmt(d * so / 100)} per step` : '';
+    const clr = parseFloat(raw.clearance);
+    if (Number.isFinite(d) && Number.isFinite(clr)) {
+      $('safetyNote').textContent = `Every pass starts with the cutter edge ${short(clr)} off the stock (center ${short(d / 2 + clr)} out), so it never rapids or plunges onto the part.`;
+    }
+
+    let res;
+    try { res = generateFacing(raw); } catch (e) { res = { program: '', errors: [`Could not write the program: ${e.message}`], warnings: [] }; }
+    current = res;
+
+    const msgs = [];
+    for (const e of res.errors) msgs.push(`<div class="msg err">${ICON_ERR}<span>${esc(e)}</span></div>`);
+    for (const w of res.warnings) msgs.push(`<div class="msg warn">${ICON_WARN}<span>${esc(w)}</span></div>`);
+    $('msgs').innerHTML = msgs.join('');
+
+    if (res.program) {
+      const s = res.summary;
+      const rough = s.levels.filter((l) => l.kind === 'rough');
+      const fin = s.levels.find((l) => l.kind === 'finish');
+      const depth = `${rough.length} rough${fin ? ' + finish' : ''}`;
+      const zs = s.levels.map((l) => short(l.z)).join(' / ');
+      const allFit = s.fits.length === TRAVELS[res.params.machine].length;
+      const fitText = res.params.machine === 'Mazak' ? 'Mazak' : (allFit ? 'All Big Mills' : s.fits.join(', '));
+      const mins = s.feedMinutes;
+      $('stats').innerHTML = [
+        stat('Spindle', `S${s.rpm}`, `${res.params.sfm} SFM, ${fmt(res.params.diameter)} face mill`),
+        stat('Depth levels', depth, `Z ${zs}`),
+        stat('Passes', `${s.passesPerLevel} per level`, `${short(s.stepActual)} step, ${short(s.overhang)} overhang`),
+        stat('Cutting time', mins < 1 ? 'under 1 min' : `about ${mins < 10 ? mins.toFixed(1) : Math.round(mins)} min`, 'Feed moves only'),
+        stat('Fits travel', fitText, `Path ${fmt(s.span.x)} x ${fmt(s.span.y)}`),
+      ].join('');
+      $('code').innerHTML = highlight(res.program);
+      $('fname').textContent = res.filename;
+      const n = res.program.split('\n').length;
+      $('lineCount').textContent = `· ${n.toLocaleString('en-US')} lines`;
+    } else {
+      $('stats').innerHTML = [stat('Spindle', '-', ''), stat('Depth levels', '-', ''), stat('Passes', '-', ''), stat('Cutting time', '-', ''), stat('Fits travel', '-', '')].join('');
+      $('code').innerHTML = '<span class="c">(No program until the items above are fixed)</span>';
+      $('lineCount').textContent = '';
+    }
+    $('copyBtn').disabled = !res.program;
+    if ($('dlBtn')) $('dlBtn').disabled = !res.program;
+    drawPreview(res);
+
+    // Mark the fields an error names.
+    const bad = new Set();
+    const labelFor = { stockX: 'Stock length X', stockY: 'Stock width Y',
+      stepoverPct: 'Stepover', totalStock: 'Stock to remove', feed: 'Feed', sfm: 'SFM', clearance: 'Approach clearance',
+      programNumber: 'Program number', depthPerPass: 'Depth per pass', finishStock: 'Finish stock', finishFeed: 'Finish feed' };
+    for (const e of res.errors) {
+      for (const [k, lbl] of Object.entries(labelFor)) if (e.startsWith(lbl)) bad.add(k);
+      if (/per pass/.test(e)) bad.add('depthPerPass');
+      if (/Program numbers/.test(e)) bad.add('programNumber');
+      if (/Spindle speed/.test(e)) bad.add('sfm');
+      if (/Finish stock can/.test(e)) bad.add('finishStock');
+    }
+    for (const k of NUMS) $(k).setAttribute('aria-invalid', bad.has(k) ? 'true' : 'false');
+  };
+
+  let toastTimer;
+  const toast = (msg) => {
+    $('toast').textContent = msg;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { $('toast').textContent = ''; }, 2500);
+  };
+  const selectCode = () => {
+    const r = document.createRange();
+    r.selectNodeContents($('code'));
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+  };
+
+  $('copyBtn').addEventListener('click', () => {
+    if (!current || !current.program) return;
+    const text = current.program;
+    try {
+      navigator.clipboard.writeText(text).then(
+        () => toast('Copied'),
+        () => { selectCode(); toast('Program selected, press Ctrl+C to copy'); });
+    } catch (e) {
+      selectCode();
+      toast('Program selected, press Ctrl+C to copy');
+    }
+  });
+
+  /*DL_START*/
+  if (CAN_DOWNLOAD && $('dlBtn')) {
+    $('dlBtn').addEventListener('click', () => {
+      if (!current || !current.program) return;
+      const blob = new Blob([current.program.replace(/\n/g, '\r\n') + '\r\n'], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = current.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  }
+  /*DL_END*/
+
+  $('form').addEventListener('change', (e) => { if (e.target.name === 'machine' || e.target.name === 'cutter') { showCutter(); render(); } });
+  $('form').addEventListener('input', (e) => { if (e.target.name !== 'machine' && e.target.name !== 'cutter') render(); });
+  $('form').addEventListener('submit', (e) => e.preventDefault());
+  $('reset').addEventListener('click', () => { setInputs(DEFAULTS); render(); });
+
+  setInputs(DEFAULTS);
+  render();
+})();
+</script>
+
+</body>
+</html>
