@@ -75,7 +75,7 @@ body {
 header {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
   border-bottom: 1px solid var(--border);
@@ -84,6 +84,29 @@ header {
 h1 { margin: 0; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
 h1 span { color: var(--accent); }
 .ver { color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.head-right { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.head-right button { padding: 5px 12px; }
+
+/* Feedback dialog: same choices as the Bolt Slots Generator's. */
+dialog#fbDialog {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--fg);
+  padding: 18px;
+  width: min(420px, calc(100vw - 32px));
+}
+dialog#fbDialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+.fb-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.fb-head h3 { margin: 0; font-size: 1.05rem; }
+.fb-x { background: none; border: 0; padding: 0 4px; font-size: 1.5rem; line-height: 1; color: var(--muted); }
+.fb-x:hover { color: var(--fg); }
+.fb-intro { font-size: 0.8125rem; color: var(--muted); margin: 12px 0 16px; }
+.fb-actions { display: flex; flex-direction: column; gap: 10px; }
+.fb-actions .btn, .fb-actions button, .fb-gh .btn { justify-content: center; width: 100%; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.fb-gh { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); text-align: center; }
+.fb-gh p { font-size: 0.75rem; color: var(--muted); margin: 0 0 8px; }
 
 .grid { display: grid; gap: 18px; grid-template-columns: 1fr; align-items: start; }
 @media (min-width: 960px) { .grid { grid-template-columns: minmax(340px, 420px) minmax(0, 1fr); } }
@@ -255,8 +278,31 @@ pre#code .g { color: var(--accent); }
 <div class="app">
   <header>
     <h1>Face Program <span>Generator</span></h1>
-    <div class="ver">v1.1.0 | Mazak and Big Mills</div>
+    <div class="head-right">
+      <button type="button" id="fbBtn" title="Send Feedback">Feedback</button>
+      <div class="ver">v1.2.0 | Mazak and Big Mills</div>
+    </div>
   </header>
+
+  <dialog id="fbDialog" aria-labelledby="fb-h">
+    <div class="fb-head">
+      <h3 id="fb-h">Send Feedback / Bug Report</h3>
+      <button type="button" class="fb-x" id="fbClose" aria-label="Close">&times;</button>
+    </div>
+    <p class="fb-intro">Select your preferred way to report issues or suggest improvements for the application:</p>
+    <div class="fb-actions">
+      <a class="btn primary" id="fbMail" href="mailto:jrsimot@gmail.com?subject=Face%20Program%20Generator%20Feedback&amp;body=Description%20of%20Feedback%2FIssue%3A%0A%0A%0A%0A">Open Desktop Mail Client</a>
+      <a class="btn" id="fbGmail" href="https://mail.google.com/mail/?view=cm&amp;fs=1&amp;to=jrsimot@gmail.com&amp;su=Face%20Program%20Generator%20Feedback&amp;body=Description%20of%20Feedback%2FIssue%3A%0A%0A%0A%0A" target="_blank" rel="noopener noreferrer">Send with Gmail (Web)</a>
+      <button type="button" id="fbCopy">Copy Email to Clipboard</button>
+    </div>
+    <div class="fb-gh">
+      <p>For developers with a GitHub account:</p>
+      <a class="btn" id="fbIssue" href="https://github.com/jdotsimot/face-program-generator/issues" target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
+        Submit GitHub Issue
+      </a>
+    </div>
+  </dialog>
 
   <main class="grid">
     <section class="panel" aria-labelledby="in-h">
@@ -1214,6 +1260,31 @@ const generateFacing = (raw) => {
   $('form').addEventListener('input', (e) => { if (!RADIOS.includes(e.target.name)) render(); });
   $('form').addEventListener('submit', (e) => e.preventDefault());
   $('reset').addEventListener('click', () => { setInputs(DEFAULTS); render(); });
+
+  // Feedback dialog
+  const FEEDBACK_EMAIL = 'jrsimot@gmail.com';
+  const fb = $('fbDialog');
+  const openFb = () => { if (typeof fb.showModal === 'function') fb.showModal(); else fb.setAttribute('open', ''); };
+  const closeFb = () => { if (typeof fb.close === 'function') fb.close(); else fb.removeAttribute('open'); };
+  $('fbBtn').addEventListener('click', openFb);
+  $('fbClose').addEventListener('click', closeFb);
+  fb.addEventListener('click', (e) => { if (e.target === fb) closeFb(); });
+  $('fbMail').addEventListener('click', closeFb);
+  $('fbGmail').addEventListener('click', closeFb);
+  let copyTimer;
+  $('fbCopy').addEventListener('click', () => {
+    const btn = $('fbCopy');
+    const show = (text) => {
+      btn.textContent = text;
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => { btn.textContent = 'Copy Email to Clipboard'; }, 2500);
+    };
+    try {
+      navigator.clipboard.writeText(FEEDBACK_EMAIL).then(() => show('Copied!'), () => show(FEEDBACK_EMAIL));
+    } catch (e) {
+      show(FEEDBACK_EMAIL);
+    }
+  });
 
   setInputs(DEFAULTS);
   render();
